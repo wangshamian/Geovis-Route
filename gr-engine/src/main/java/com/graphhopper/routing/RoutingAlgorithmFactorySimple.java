@@ -67,6 +67,13 @@ public class RoutingAlgorithmFactorySimple implements RoutingAlgorithmFactory {
             throw new IllegalArgumentException("Algorithm " + algoStr + " not found in " + getClass().getName());
         }
 
+        if (opts.getEdgeFilter() != null) {
+            if (ra instanceof AbstractRoutingAlgorithm routingAlgorithm) {
+                routingAlgorithm.setEdgeFilter(opts.getEdgeFilter());
+            } else if (ra instanceof AbstractNonCHBidirAlgo bidirAlgo) {
+                bidirAlgo.setEdgeFilter(opts.getEdgeFilter());
+            }
+        }
         ra.setMaxVisitedNodes(opts.getMaxVisitedNodes());
         ra.setTimeoutMillis(opts.getTimeoutMillis());
         return ra;

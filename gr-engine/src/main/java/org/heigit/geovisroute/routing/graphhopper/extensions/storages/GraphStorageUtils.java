@@ -23,6 +23,9 @@ public class GraphStorageUtils {
 
     public static <T extends GraphExtension> T getGraphExtension(BaseGraph graph, Class<T> type) {
         ExtendedStorageSequence ess = graph.getExtensions();
+        if (ess == null) {
+            return null;
+        }
         GraphExtension[] extensions = ess.getExtensions();
         for (GraphExtension e : extensions) {
             if (type.isInstance(e)) {

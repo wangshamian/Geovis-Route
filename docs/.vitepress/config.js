@@ -146,6 +146,8 @@ export default withMermaid(defineVersionedConfig({
                                         {text: 'Isochrones', link: '/api-reference/endpoints/isochrones/'},
                                         {text: 'Matrix', link: '/api-reference/endpoints/matrix/'},
                                         {text: 'Snapping', link: '/api-reference/endpoints/snapping/'},
+                                        {text: 'Custom Roads', link: '/api-reference/endpoints/custom-roads/'},
+                                        {text: 'Road Networks', link: '/api-reference/endpoints/road-networks/'},
                                         {text: 'Export (not live)', link: '/api-reference/endpoints/export/'},
                                         {text: 'Health (not live)', link: '/api-reference/endpoints/health/'},
                                         {text: 'Status (not live)', link: '/api-reference/endpoints/status/'},

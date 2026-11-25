@@ -14,7 +14,14 @@
 package org.heigit.geovisroute.routing.graphhopper.extensions.edgefilters;
 
 import com.graphhopper.routing.querygraph.EdgeIteratorStateHelper;
+import com.graphhopper.routing.ev.DecimalEncodedValue;
+import com.graphhopper.routing.ev.MaxAxleLoad;
+import com.graphhopper.routing.ev.MaxHeight;
+import com.graphhopper.routing.ev.MaxLength;
+import com.graphhopper.routing.ev.MaxWeight;
+import com.graphhopper.routing.ev.MaxWidth;
 import com.graphhopper.routing.util.EdgeFilter;
+import com.graphhopper.routing.util.EncodingManager;
 import com.graphhopper.storage.BaseGraph;
 import com.graphhopper.util.EdgeIteratorState;
 import org.heigit.geovisroute.routing.graphhopper.extensions.HeavyVehicleAttributes;
@@ -35,12 +42,28 @@ public class HeavyVehicleEdgeFilter implements EdgeFilter {
     private final Integer[] indexValues;
     private final Integer[] indexLocs;
     private final int restCount;
+    private final DecimalEncodedValue[] encodedRestrictions =
+            new DecimalEncodedValue[VehicleDimensionRestrictions.COUNT];
 
     public HeavyVehicleEdgeFilter(int vehicleType, VehicleParameters vehicleParams, BaseGraph baseGraph) {
-        this(vehicleType, vehicleParams, GraphStorageUtils.getGraphExtension(baseGraph, HeavyVehicleAttributesGraphStorage.class));
+        this(vehicleType, vehicleParams,
+                GraphStorageUtils.getGraphExtension(baseGraph, HeavyVehicleAttributesGraphStorage.class), null);
     }
 
     public HeavyVehicleEdgeFilter(int vehicleType, VehicleParameters vehicleParams, HeavyVehicleAttributesGraphStorage hgvStorage) {
+        this(vehicleType, vehicleParams, hgvStorage, null);
+    }
+
+    public HeavyVehicleEdgeFilter(int vehicleType, VehicleParameters vehicleParams, BaseGraph baseGraph,
+                                  EncodingManager encodingManager) {
+        this(vehicleType, vehicleParams,
+                GraphStorageUtils.getGraphExtension(baseGraph, HeavyVehicleAttributesGraphStorage.class),
+                encodingManager);
+    }
+
+    private HeavyVehicleEdgeFilter(int vehicleType, VehicleParameters vehicleParams,
+                                   HeavyVehicleAttributesGraphStorage hgvStorage,
+                                   EncodingManager encodingManager) {
         float[] vehicleAttrs = new float[VehicleDimensionRestrictions.COUNT];
 
         if (vehicleParams != null) {
@@ -79,38 +102,68 @@ public class HeavyVehicleEdgeFilter implements EdgeFilter {
         this.vehicleType = vehicleType;
 
         this.gsHeavyVehicles = hgvStorage;
+        if (encodingManager != null) {
+            encodedRestrictions[VehicleDimensionRestrictions.MAX_HEIGHT] =
+                    getDecimalEncodedValue(encodingManager, MaxHeight.KEY);
+            encodedRestrictions[VehicleDimensionRestrictions.MAX_WIDTH] =
+                    getDecimalEncodedValue(encodingManager, MaxWidth.KEY);
+            encodedRestrictions[VehicleDimensionRestrictions.MAX_WEIGHT] =
+                    getDecimalEncodedValue(encodingManager, MaxWeight.KEY);
+            encodedRestrictions[VehicleDimensionRestrictions.MAX_LENGTH] =
+                    getDecimalEncodedValue(encodingManager, MaxLength.KEY);
+            encodedRestrictions[VehicleDimensionRestrictions.MAX_AXLE_LOAD] =
+                    getDecimalEncodedValue(encodingManager, MaxAxleLoad.KEY);
+        }
     }
 
     @Override
     public boolean accept(EdgeIteratorState iter) {
         int edgeId = EdgeIteratorStateHelper.getOriginalEdge(iter);
 
-        int vt = gsHeavyVehicles.getEdgeVehicleType(edgeId);
+        if (gsHeavyVehicles != null) {
+            int vt = gsHeavyVehicles.getEdgeVehicleType(edgeId);
 
-        // 针对给定车辆类型的通行限制
-        if (vt != HeavyVehicleAttributes.UNKNOWN && isVehicleType(vt, vehicleType)) {
+            // 针对给定车辆类型的通行限制
+            if (vt != HeavyVehicleAttributes.UNKNOWN && isVehicleType(vt, vehicleType)) {
                     return false;
-        }
+            }
 
-        if (hasHazmat && isVehicleType(vt, HeavyVehicleAttributes.HAZMAT)) {
-            return false;
-        }
+            if (hasHazmat && isVehicleType(vt, HeavyVehicleAttributes.HAZMAT)) {
+                return false;
+            }
 
-        if (restCount != 0) {
-            if (restCount == 1) {
-                double value = gsHeavyVehicles.getEdgeRestrictionValue(edgeId, indexValues[0]);
-                return passes(indexValues[0], value, restrictionValues[indexLocs[0]]);
-            } else {
-                if (gsHeavyVehicles.getEdgeRestrictionValues(edgeId, retValues)) {
-                    for (int i = 0; i < restCount; i++) {
-                        if (!passes(indexLocs[i], retValues[indexLocs[i]], restrictionValues[indexLocs[i]])) {
-                            return false;
+            if (restCount != 0) {
+                if (restCount == 1) {
+                    double value = gsHeavyVehicles.getEdgeRestrictionValue(edgeId, indexValues[0]);
+                    return passes(indexValues[0], value, restrictionValues[indexLocs[0]]);
+                } else {
+                    if (gsHeavyVehicles.getEdgeRestrictionValues(edgeId, retValues)) {
+                        for (int i = 0; i < restCount; i++) {
+                            if (!passes(indexLocs[i], retValues[indexLocs[i]], restrictionValues[indexLocs[i]])) {
+                                return false;
+                            }
                         }
                     }
                 }
             }
+            return true;
+        }
+
+        // 加载已有图时可能没有挂载扩展存储，此时回退到已编码到边上的限制字段。
+        for (int i = 0; i < restCount; i++) {
+            int index = indexLocs[i];
+            DecimalEncodedValue encodedValue = encodedRestrictions[index];
+            if (encodedValue != null && !passes(index, iter.get(encodedValue), restrictionValues[index])) {
+                return false;
+            }
         }
         return true;
+    }
+
+    private DecimalEncodedValue getDecimalEncodedValue(EncodingManager encodingManager, String key) {
+        return encodingManager.hasEncodedValue(key)
+                ? encodingManager.getDecimalEncodedValue(key)
+                : null;
     }
 
     private boolean isVehicleType(int vt, int vehicleType) {

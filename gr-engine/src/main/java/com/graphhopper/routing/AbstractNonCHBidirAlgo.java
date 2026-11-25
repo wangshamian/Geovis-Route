@@ -107,6 +107,10 @@ public abstract class AbstractNonCHBidirAlgo extends AbstractBidirAlgo implement
         additionalEdgeFilter = null;
     }
 
+    public void setEdgeFilter(EdgeFilter edgeFilter) {
+        additionalEdgeFilter = edgeFilter;
+    }
+
     @Override
     boolean fillEdgesFrom() {
         while (true) {

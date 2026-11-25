@@ -1,0 +1,2243 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>路网管理 · Geovis Route</title>
+<link rel="icon" href="data:," />
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/cesium@1.119.0/Build/Cesium/Widgets/widgets.css" />
+<script>window.CESIUM_BASE_URL = 'https://cdn.jsdelivr.net/npm/cesium@1.119.0/Build/Cesium/';</script>
+<script src="https://cdn.jsdelivr.net/npm/cesium@1.119.0/Build/Cesium/Cesium.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/lucide@0.468.0/dist/umd/lucide.js"></script>
+<style>
+  :root {
+    --ink: #172033;
+    --muted: #667085;
+    --line: #dfe4ec;
+    --line-strong: #cbd3df;
+    --surface: #ffffff;
+    --surface-soft: #f5f7fa;
+    --surface-tint: #eef4ff;
+    --blue: #2463eb;
+    --blue-dark: #1948ad;
+    --green: #138a56;
+    --green-soft: #e8f7ef;
+    --amber: #b56a0b;
+    --amber-soft: #fff4df;
+    --red: #b42318;
+    --red-soft: #fff0ee;
+    --header: #101827;
+    --shadow: 0 12px 34px rgba(16, 24, 39, .14);
+    --radius: 8px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    overflow: hidden;
+    background: var(--surface-soft);
+    color: var(--ink);
+    font-family: Inter, "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+    font-size: 14px;
+  }
+  button, input, select, textarea { font: inherit; }
+  button { color: inherit; }
+  [hidden] { display: none !important; }
+  .icon-button,
+  .text-button,
+  .primary-button,
+  .secondary-button,
+  .danger-button {
+    border: 1px solid transparent;
+    border-radius: 6px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-height: 36px;
+    transition: background .15s ease, border-color .15s ease, color .15s ease, opacity .15s ease;
+  }
+  .icon-button {
+    width: 36px;
+    padding: 0;
+    background: transparent;
+    color: var(--muted);
+  }
+  .icon-button:hover { background: #edf1f6; color: var(--ink); }
+  .icon-button svg, .text-button svg, .primary-button svg,
+  .secondary-button svg, .danger-button svg { width: 17px; height: 17px; }
+  .text-button {
+    min-height: 34px;
+    padding: 0 10px;
+    background: transparent;
+    color: #344054;
+  }
+  .text-button:hover { background: #edf1f6; }
+  .primary-button {
+    padding: 0 16px;
+    background: var(--blue);
+    color: #fff;
+    border-color: var(--blue);
+    font-weight: 650;
+  }
+  .primary-button:hover { background: var(--blue-dark); border-color: var(--blue-dark); }
+  .secondary-button {
+    padding: 0 13px;
+    background: #fff;
+    color: #344054;
+    border-color: var(--line-strong);
+  }
+  .secondary-button:hover { background: #f7f9fc; border-color: #b5c1d2; }
+  .danger-button {
+    padding: 0 13px;
+    color: var(--red);
+    background: #fff;
+    border-color: #efc9c4;
+  }
+  .danger-button:hover { background: var(--red-soft); }
+  button:disabled {
+    cursor: not-allowed;
+    opacity: .45;
+  }
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  [tabindex]:focus-visible {
+    outline: 2px solid rgba(36, 99, 235, .55);
+    outline-offset: 2px;
+  }
+  [data-tooltip] { position: relative; }
+  [data-tooltip]::after {
+    content: attr(data-tooltip);
+    position: absolute;
+    z-index: 40;
+    left: 50%;
+    bottom: calc(100% + 7px);
+    transform: translateX(-50%);
+    white-space: nowrap;
+    padding: 5px 8px;
+    border-radius: 5px;
+    background: #111827;
+    color: #fff;
+    font-size: 11px;
+    line-height: 1.2;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .12s ease;
+  }
+  [data-tooltip]:hover::after { opacity: 1; }
+
+  .app-shell {
+    height: 100dvh;
+    display: grid;
+    grid-template-rows: 64px minmax(0, 1fr);
+  }
+  .topbar {
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    padding: 0 20px;
+    background: var(--header);
+    color: #fff;
+    border-bottom: 1px solid #273246;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    min-width: 210px;
+  }
+  .brand-mark {
+    width: 34px;
+    height: 34px;
+    display: grid;
+    place-items: center;
+    border-radius: 7px;
+    background: var(--blue);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: .04em;
+  }
+  .brand-copy { display: grid; gap: 1px; }
+  .brand-copy strong { font-size: 15px; font-weight: 680; }
+  .brand-copy span { color: #98a2b3; font-size: 11px; }
+  .network-control {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  .network-control label {
+    color: #98a2b3;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: .08em;
+  }
+  .network-select {
+    height: 36px;
+    min-width: 210px;
+    max-width: 330px;
+    border: 1px solid #344054;
+    border-radius: 6px;
+    padding: 0 32px 0 10px;
+    background: #182235;
+    color: #f2f4f7;
+  }
+  .topbar .icon-button { color: #cbd5e1; }
+  .topbar .icon-button:hover { background: #273246; color: #fff; }
+  .top-spacer { flex: 1; }
+  .active-summary {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    color: #cbd5e1;
+    font-size: 12px;
+  }
+  .status-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #667085;
+    flex: 0 0 auto;
+  }
+  .status-dot.live { background: #34d399; box-shadow: 0 0 0 3px rgba(52, 211, 153, .16); }
+  .active-version-label {
+    max-width: 200px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .rebuild-chip {
+    padding: 3px 7px;
+    border: 1px solid rgba(245, 158, 11, .32);
+    border-radius: 4px;
+    background: rgba(245, 158, 11, .12);
+    color: #fbbf24;
+    font-size: 10px;
+    white-space: nowrap;
+  }
+  .top-link {
+    height: 34px;
+    padding: 0 11px;
+    border: 1px solid #344054;
+    border-radius: 6px;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    color: #e4e7ec;
+    text-decoration: none;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .top-link:hover { background: #1d2939; }
+  .top-link svg { width: 16px; height: 16px; }
+
+  .workspace {
+    min-height: 0;
+    display: grid;
+    grid-template-columns: 420px minmax(0, 1fr);
+  }
+  .control-panel {
+    min-height: 0;
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    background: var(--surface);
+    border-right: 1px solid var(--line);
+  }
+  .panel-tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    padding: 10px 12px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .panel-tab {
+    position: relative;
+    height: 42px;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    font-weight: 600;
+  }
+  .panel-tab::after {
+    content: "";
+    position: absolute;
+    left: 10px;
+    right: 10px;
+    bottom: -1px;
+    height: 2px;
+    background: transparent;
+  }
+  .panel-tab.active { color: var(--blue); }
+  .panel-tab.active::after { background: var(--blue); }
+  .panel-tab svg { width: 17px; height: 17px; }
+  .panel-content {
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: #c9d1dc transparent;
+  }
+  .pane {
+    min-height: 100%;
+    display: flex;
+    flex-direction: column;
+  }
+  .form-section {
+    padding: 18px 18px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .form-section:last-child { border-bottom: 0; }
+  .section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 14px;
+  }
+  .section-head h2,
+  .section-head h3 {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 700;
+  }
+  .section-head p {
+    margin: 3px 0 0;
+    color: var(--muted);
+    font-size: 11px;
+  }
+  .field {
+    display: grid;
+    gap: 6px;
+    margin-bottom: 14px;
+  }
+  .field > label,
+  .field-label {
+    color: #475467;
+    font-size: 11px;
+    font-weight: 650;
+    text-transform: uppercase;
+    letter-spacing: .055em;
+  }
+  .field input,
+  .field select,
+  .field textarea,
+  .source-field input,
+  .source-field select {
+    width: 100%;
+    border: 1px solid var(--line-strong);
+    border-radius: 6px;
+    background: #fff;
+    color: var(--ink);
+    padding: 8px 9px;
+    min-height: 36px;
+  }
+  .field textarea { resize: vertical; min-height: 74px; line-height: 1.5; }
+  .field input:hover,
+  .field select:hover,
+  .field textarea:hover,
+  .source-field input:hover,
+  .source-field select:hover { border-color: #aab6c7; }
+  .field input:focus,
+  .field select:focus,
+  .field textarea:focus,
+  .source-field input:focus,
+  .source-field select:focus {
+    outline: none;
+    border-color: var(--blue);
+    box-shadow: 0 0 0 3px rgba(36, 99, 235, .11);
+  }
+  .sources {
+    display: grid;
+    gap: 12px;
+    margin-bottom: 14px;
+  }
+  .source-item {
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: #fff;
+    overflow: hidden;
+  }
+  .source-head {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 9px 10px;
+    background: #f8fafc;
+    border-bottom: 1px solid var(--line);
+  }
+  .source-index {
+    width: 24px;
+    height: 24px;
+    border-radius: 5px;
+    display: grid;
+    place-items: center;
+    background: #e9eef6;
+    color: #475467;
+    font-size: 11px;
+    font-weight: 700;
+  }
+  .source-title {
+    flex: 1;
+    min-width: 0;
+    font-weight: 650;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .source-head .icon-button { width: 30px; height: 30px; }
+  .source-body { padding: 10px; display: grid; gap: 10px; }
+  .file-drop {
+    min-height: 72px;
+    border: 1px dashed #b8c3d2;
+    border-radius: 6px;
+    background: #fbfcfe;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    cursor: pointer;
+    color: var(--muted);
+  }
+  .file-drop:hover { border-color: var(--blue); background: #f6f9ff; }
+  .file-drop.has-file { border-style: solid; border-color: #b9d6c8; background: #f7fcf9; color: var(--ink); }
+  .file-drop .file-icon {
+    width: 34px;
+    height: 34px;
+    flex: 0 0 auto;
+    border-radius: 6px;
+    background: #eef2f7;
+    display: grid;
+    place-items: center;
+  }
+  .file-drop.has-file .file-icon { background: var(--green-soft); color: var(--green); }
+  .file-drop svg { width: 18px; height: 18px; }
+  .file-copy { min-width: 0; display: grid; gap: 2px; }
+  .file-copy strong {
+    font-size: 12px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .file-copy span { font-size: 11px; color: var(--muted); }
+  .source-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 9px;
+  }
+  .source-field { display: grid; gap: 5px; min-width: 0; }
+  .source-field label { color: var(--muted); font-size: 10px; font-weight: 650; }
+  .segmented {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    padding: 3px;
+    border-radius: 6px;
+    background: #eef2f7;
+  }
+  .segmented button {
+    min-height: 30px;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+    font-size: 11px;
+    font-weight: 650;
+  }
+  .segmented button.active {
+    background: #fff;
+    color: var(--ink);
+    box-shadow: 0 1px 4px rgba(16, 24, 39, .12);
+  }
+  .source-note {
+    padding: 8px 9px;
+    border-left: 3px solid #e0a03a;
+    background: #fffaf0;
+    color: #7a4b08;
+    font-size: 11px;
+    line-height: 1.45;
+  }
+  .add-source-button {
+    width: 100%;
+    min-height: 38px;
+    border: 1px dashed #b8c3d2;
+    border-radius: 6px;
+    background: #fff;
+    color: #475467;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    font-weight: 600;
+    margin-bottom: 18px;
+  }
+  .add-source-button:hover { border-color: var(--blue); color: var(--blue); background: #f7f9ff; }
+  .create-footer {
+    position: sticky;
+    bottom: 0;
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 14px 18px;
+    background: rgba(255,255,255,.96);
+    border-top: 1px solid var(--line);
+    backdrop-filter: blur(8px);
+    margin-top: auto;
+  }
+  .create-summary { flex: 1; color: var(--muted); font-size: 11px; line-height: 1.35; }
+  .create-summary strong { color: var(--ink); font-size: 12px; }
+
+  .history-pane { padding: 16px 14px 22px; }
+  .history-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 0 4px 12px;
+  }
+  .history-toolbar h2 { margin: 0; font-size: 13px; }
+  .version-count {
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: #eef2f7;
+    color: #475467;
+    font-size: 10px;
+  }
+  .version-list { display: grid; gap: 7px; }
+  .version-row {
+    position: relative;
+    display: grid;
+    gap: 7px;
+    padding: 11px 11px 10px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: #fff;
+    cursor: pointer;
+  }
+  .version-row:hover { border-color: #b9c4d3; background: #fbfcfe; }
+  .version-row.selected {
+    border-color: #9db9f8;
+    box-shadow: inset 3px 0 0 var(--blue);
+    background: #f8faff;
+  }
+  .version-row.active { background: #f7fcf9; }
+  .version-top {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+  }
+  .version-id {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: ui-monospace, Consolas, monospace;
+    font-size: 11px;
+    font-weight: 650;
+    color: #344054;
+  }
+  .status-pill {
+    flex: 0 0 auto;
+    padding: 3px 6px;
+    border-radius: 4px;
+    font-size: 9px;
+    font-weight: 750;
+    letter-spacing: .04em;
+  }
+  .status-pill.DRAFT { color: #9a3412; background: #fff1e8; }
+  .status-pill.READY { color: #175cd3; background: #eaf2ff; }
+  .status-pill.PUBLISHED { color: #087443; background: var(--green-soft); }
+  .active-pill {
+    padding: 3px 6px;
+    border-radius: 4px;
+    color: #087443;
+    background: var(--green-soft);
+    font-size: 9px;
+    font-weight: 700;
+  }
+  .version-meta {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--muted);
+    font-size: 10px;
+    flex-wrap: wrap;
+  }
+  .version-meta span { display: inline-flex; align-items: center; gap: 4px; }
+  .version-meta svg { width: 12px; height: 12px; }
+  .version-description {
+    color: #475467;
+    font-size: 11px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .version-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 3px;
+    padding-top: 1px;
+  }
+  .version-actions .icon-button {
+    width: 28px;
+    height: 28px;
+    border: 1px solid transparent;
+  }
+  .version-actions .icon-button:hover { border-color: var(--line); }
+  .empty-list {
+    min-height: 180px;
+    display: grid;
+    place-items: center;
+    text-align: center;
+    color: var(--muted);
+    font-size: 12px;
+    border: 1px dashed var(--line-strong);
+    border-radius: 8px;
+  }
+
+  .map-stage {
+    position: relative;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+    background: #dce4ee;
+  }
+  #cesiumContainer { position: absolute; inset: 0; }
+  .map-toolbar {
+    position: absolute;
+    z-index: 7;
+    top: 14px;
+    left: 14px;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 5px;
+    border: 1px solid rgba(203, 211, 223, .9);
+    border-radius: 8px;
+    background: rgba(255, 255, 255, .96);
+    box-shadow: var(--shadow);
+  }
+  .map-toolbar select {
+    height: 32px;
+    min-width: 150px;
+    border: 0;
+    border-radius: 5px;
+    background: transparent;
+    padding: 0 26px 0 8px;
+    color: var(--ink);
+  }
+  .map-toolbar .divider {
+    width: 1px;
+    height: 22px;
+    background: var(--line);
+    margin: 0 3px;
+  }
+  .active-banner {
+    position: absolute;
+    z-index: 6;
+    top: 14px;
+    right: 14px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    max-width: min(520px, calc(100% - 420px));
+    padding: 8px 10px;
+    border: 1px solid rgba(20, 138, 86, .28);
+    border-radius: 7px;
+    background: rgba(247, 252, 249, .96);
+    box-shadow: 0 6px 22px rgba(16, 24, 39, .1);
+    color: #17563c;
+    font-size: 11px;
+    backdrop-filter: blur(8px);
+  }
+  .active-banner .label { color: #527061; }
+  .active-banner strong {
+    max-width: 190px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: ui-monospace, Consolas, monospace;
+  }
+  .rebuild-badge {
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: var(--amber-soft);
+    color: var(--amber);
+    font-size: 9px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .map-legend {
+    position: absolute;
+    z-index: 5;
+    left: 14px;
+    bottom: 32px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 7px 9px;
+    border: 1px solid rgba(203, 211, 223, .85);
+    border-radius: 6px;
+    background: rgba(255, 255, 255, .94);
+    color: #475467;
+    font-size: 10px;
+    box-shadow: 0 4px 18px rgba(16, 24, 39, .1);
+  }
+  .legend-item { display: inline-flex; align-items: center; gap: 5px; }
+  .legend-line { width: 17px; height: 3px; border-radius: 2px; }
+  .legend-line.add { background: #16a46b; }
+  .legend-line.overlay { background: #d98a17; }
+  .map-empty {
+    position: absolute;
+    z-index: 4;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    display: grid;
+    justify-items: center;
+    gap: 8px;
+    color: #475467;
+    text-align: center;
+    pointer-events: none;
+  }
+  .map-empty .empty-icon {
+    width: 46px;
+    height: 46px;
+    border-radius: 8px;
+    display: grid;
+    place-items: center;
+    background: rgba(255,255,255,.92);
+    border: 1px solid rgba(203,211,223,.85);
+    box-shadow: 0 5px 18px rgba(16, 24, 39, .12);
+  }
+  .map-empty svg { width: 22px; height: 22px; color: var(--blue); }
+  .map-empty strong { font-size: 13px; }
+  .map-empty span { font-size: 11px; color: #667085; }
+
+  .inspector {
+    position: absolute;
+    z-index: 8;
+    top: 66px;
+    right: 14px;
+    bottom: 32px;
+    width: 356px;
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    border: 1px solid rgba(203, 211, 223, .9);
+    border-radius: 8px;
+    background: rgba(255, 255, 255, .97);
+    box-shadow: var(--shadow);
+    backdrop-filter: blur(10px);
+    overflow: hidden;
+  }
+  .inspector-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 12px 12px 10px;
+    border-bottom: 1px solid var(--line);
+  }
+  .inspector-title {
+    min-width: 0;
+    flex: 1;
+    display: grid;
+    gap: 4px;
+  }
+  .inspector-title strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: ui-monospace, Consolas, monospace;
+    font-size: 11px;
+  }
+  .inspector-title span { color: var(--muted); font-size: 11px; }
+  .inspector-body {
+    min-height: 0;
+    overflow-y: auto;
+    padding: 12px;
+    scrollbar-width: thin;
+    scrollbar-color: #c9d1dc transparent;
+  }
+  .detail-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-bottom: 14px;
+  }
+  .detail-cell {
+    min-width: 0;
+    padding: 8px;
+    border-radius: 6px;
+    background: #f6f8fb;
+  }
+  .detail-cell label {
+    display: block;
+    color: var(--muted);
+    font-size: 9px;
+    text-transform: uppercase;
+    letter-spacing: .045em;
+    margin-bottom: 3px;
+  }
+  .detail-cell strong {
+    display: block;
+    font-size: 12px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .inspector-section { margin-top: 14px; }
+  .inspector-section h3 {
+    margin: 0 0 8px;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: .05em;
+    color: #475467;
+  }
+  .source-summary-list { display: grid; gap: 6px; }
+  .source-summary {
+    padding: 8px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+  }
+  .source-summary-top {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 4px;
+  }
+  .mode-chip {
+    padding: 2px 5px;
+    border-radius: 4px;
+    font-size: 9px;
+    font-weight: 700;
+  }
+  .mode-chip.add { color: #087443; background: var(--green-soft); }
+  .mode-chip.overlay { color: #97510a; background: var(--amber-soft); }
+  .source-summary strong {
+    min-width: 0;
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 11px;
+  }
+  .source-summary p { margin: 0; color: var(--muted); font-size: 10px; line-height: 1.4; }
+  .issue-list { display: grid; gap: 6px; }
+  .issue-item {
+    padding: 8px;
+    border-radius: 6px;
+    font-size: 10px;
+    line-height: 1.45;
+  }
+  .issue-item.ERROR { background: var(--red-soft); color: #7a271a; }
+  .issue-item.WARNING { background: var(--amber-soft); color: #7a4b08; }
+  .issue-item strong { display: block; margin-bottom: 2px; font-size: 10px; }
+  .inspector-actions {
+    position: sticky;
+    bottom: -12px;
+    margin: 14px -12px -12px;
+    padding: 10px 12px 12px;
+    display: flex;
+    gap: 7px;
+    flex-wrap: wrap;
+    background: rgba(255,255,255,.98);
+    border-top: 1px solid var(--line);
+  }
+  .inspector-actions .primary-button,
+  .inspector-actions .secondary-button { min-height: 34px; font-size: 11px; }
+  .inspector-actions .primary-button { flex: 1; }
+  .rebuild-note {
+    margin-top: 10px;
+    padding: 8px 9px;
+    border-left: 3px solid #e0a03a;
+    background: #fffaf0;
+    color: #7a4b08;
+    font-size: 10px;
+    line-height: 1.45;
+  }
+
+  .busy-indicator {
+    z-index: 30;
+    position: fixed;
+    right: 18px;
+    bottom: 18px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 12px;
+    border-radius: 7px;
+    background: #111827;
+    color: #fff;
+    font-size: 11px;
+    box-shadow: var(--shadow);
+  }
+  .spinner {
+    width: 14px;
+    height: 14px;
+    border: 2px solid rgba(255,255,255,.3);
+    border-top-color: #fff;
+    border-radius: 50%;
+    animation: spin .8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .toast-stack {
+    z-index: 50;
+    position: fixed;
+    left: 50%;
+    bottom: 20px;
+    transform: translateX(-50%);
+    display: grid;
+    gap: 8px;
+    width: min(520px, calc(100vw - 28px));
+    pointer-events: none;
+  }
+  .toast {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+    padding: 10px 12px;
+    border: 1px solid #344054;
+    border-radius: 7px;
+    background: #111827;
+    color: #fff;
+    box-shadow: var(--shadow);
+    font-size: 11px;
+    line-height: 1.45;
+    animation: toast-in .18s ease-out;
+  }
+  .toast.success { border-color: #147a51; background: #0d3b2b; }
+  .toast.error { border-color: #b42318; background: #4b1714; }
+  .toast.warning { border-color: #b56a0b; background: #432a08; }
+  .toast svg { width: 16px; height: 16px; flex: 0 0 auto; margin-top: 1px; }
+  @keyframes toast-in {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  dialog {
+    width: min(420px, calc(100vw - 30px));
+    padding: 0;
+    border: 1px solid var(--line-strong);
+    border-radius: 8px;
+    color: var(--ink);
+    box-shadow: 0 24px 64px rgba(16, 24, 39, .28);
+  }
+  dialog::backdrop { background: rgba(16, 24, 39, .46); }
+  .dialog-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 16px 18px 12px;
+  }
+  .dialog-head .dialog-icon {
+    width: 34px;
+    height: 34px;
+    display: grid;
+    place-items: center;
+    border-radius: 7px;
+    background: var(--surface-tint);
+    color: var(--blue);
+  }
+  .dialog-head h2 { margin: 0; font-size: 14px; }
+  .dialog-body { padding: 0 18px 16px; color: #475467; font-size: 12px; line-height: 1.55; }
+  .dialog-body input {
+    width: 100%;
+    margin-top: 12px;
+    border: 1px solid var(--line-strong);
+    border-radius: 6px;
+    padding: 9px 10px;
+  }
+  .dialog-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 12px 18px 16px;
+    border-top: 1px solid var(--line);
+    background: #fbfcfe;
+  }
+
+  @media (max-width: 1180px) {
+    .workspace { grid-template-columns: 390px minmax(0, 1fr); }
+    .inspector { width: 320px; }
+    .active-banner { max-width: calc(100% - 370px); }
+  }
+  @media (max-width: 920px) {
+    body { overflow: auto; }
+    .app-shell { height: auto; min-height: 100dvh; grid-template-rows: auto auto; }
+    .topbar {
+      position: sticky;
+      top: 0;
+      flex-wrap: wrap;
+      gap: 10px;
+      padding: 10px 14px;
+    }
+    .brand { min-width: 0; }
+    .brand-copy span { display: none; }
+    .network-control { flex: 1; min-width: 250px; }
+    .network-select { flex: 1; max-width: none; min-width: 0; }
+    .active-summary { order: 4; width: 100%; }
+    .workspace { grid-template-columns: 1fr; }
+    .control-panel { min-height: auto; border-right: 0; }
+    .panel-content { overflow: visible; }
+    .map-stage { height: 58vh; min-height: 430px; order: 2; }
+    .source-grid { grid-template-columns: 1fr 1fr; }
+    .inspector {
+      top: auto;
+      left: 12px;
+      right: 12px;
+      bottom: 12px;
+      width: auto;
+      max-height: 54%;
+    }
+    .active-banner { display: none; }
+    .map-legend { bottom: 14px; }
+    .map-toolbar { left: 12px; top: 12px; }
+  }
+  @media (max-width: 600px) {
+    .topbar { padding: 9px 12px; }
+    .brand-mark { width: 31px; height: 31px; }
+    .brand-copy strong { font-size: 14px; }
+    .network-control label { display: none; }
+    .network-select { height: 34px; }
+    .top-link span { display: none; }
+    .top-link { width: 34px; padding: 0; justify-content: center; }
+    .active-version-label { max-width: 140px; }
+    .form-section { padding: 16px 14px 0; }
+    .history-pane { padding: 14px 10px 20px; }
+    .source-grid { grid-template-columns: 1fr; }
+    .create-footer { padding: 12px 14px; }
+    .map-stage { height: 62vh; min-height: 420px; }
+    .map-toolbar select { min-width: 120px; max-width: 150px; }
+    .map-legend { display: none; }
+    .inspector { left: 8px; right: 8px; bottom: 8px; max-height: 48%; }
+    .detail-grid { grid-template-columns: 1fr 1fr; }
+    .toast-stack { bottom: 12px; }
+  }
+</style>
+</head>
+<body>
+<div class="app-shell">
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">GR</div>
+      <div class="brand-copy">
+        <strong>路网管理</strong>
+        <span>Geovis Route</span>
+      </div>
+    </div>
+
+    <div class="network-control">
+      <label for="network-select">路网</label>
+      <select id="network-select" class="network-select" aria-label="选择路网"></select>
+      <button id="new-network" class="icon-button" type="button" data-tooltip="新建路网" aria-label="新建路网">
+        <i data-lucide="folder-plus"></i>
+      </button>
+    </div>
+
+    <div class="top-spacer"></div>
+    <div id="active-summary" class="active-summary">
+      <span class="status-dot"></span>
+      <span>无激活版本</span>
+    </div>
+    <button id="refresh" class="icon-button" type="button" data-tooltip="刷新" aria-label="刷新">
+      <i data-lucide="refresh-cw"></i>
+    </button>
+    <a class="top-link" href="gr-cesium-test.html" target="_blank" rel="noopener">
+      <i data-lucide="external-link"></i>
+      <span>路由测试页</span>
+    </a>
+  </header>
+
+  <main class="workspace">
+    <section class="control-panel">
+      <div class="panel-tabs" role="tablist" aria-label="路网管理功能">
+        <button class="panel-tab active" data-pane="create" role="tab" aria-selected="true">
+          <i data-lucide="file-plus-2"></i>
+          创建版本
+        </button>
+        <button class="panel-tab" data-pane="versions" role="tab" aria-selected="false">
+          <i data-lucide="history"></i>
+          版本历史
+        </button>
+      </div>
+
+      <div class="panel-content">
+        <div id="pane-create" class="pane">
+          <div class="form-section">
+            <div class="section-head">
+              <div>
+                <h2>版本信息</h2>
+                <p id="network-caption">driving-hgv</p>
+              </div>
+            </div>
+            <div class="field">
+              <label for="version-description">描述</label>
+              <textarea id="version-description" placeholder="例如：园区新增道路与桥梁限高更新"></textarea>
+            </div>
+          </div>
+
+          <div class="form-section">
+            <div class="section-head">
+              <div>
+                <h2>数据来源</h2>
+                <p>GeoJSON · LineString / MultiLineString</p>
+              </div>
+              <button id="add-source" class="icon-button" type="button" data-tooltip="添加来源" aria-label="添加来源">
+                <i data-lucide="plus"></i>
+              </button>
+            </div>
+            <div id="sources" class="sources"></div>
+            <button id="add-source-wide" class="add-source-button" type="button">
+              <i data-lucide="plus"></i>
+              添加来源
+            </button>
+          </div>
+
+          <div class="create-footer">
+            <div id="create-summary" class="create-summary">
+              <strong>0</strong> 个来源待提交
+            </div>
+            <button id="create-version" class="primary-button" type="button">
+              <i data-lucide="git-commit-horizontal"></i>
+              创建版本
+            </button>
+          </div>
+        </div>
+
+        <div id="pane-versions" class="pane" hidden>
+          <div class="history-pane">
+            <div class="history-toolbar">
+              <h2>版本历史</h2>
+              <span id="version-count" class="version-count">0</span>
+            </div>
+            <div id="version-list" class="version-list"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="map-stage">
+      <div id="cesiumContainer"></div>
+
+      <div class="map-toolbar">
+        <select id="basemap-select" aria-label="底图">
+          <option value="imagery">卫星影像</option>
+          <option value="osm">OpenStreetMap</option>
+          <option value="plain">纯色</option>
+        </select>
+        <span class="divider"></span>
+        <button id="fit-preview" class="icon-button" type="button" data-tooltip="定位到数据" aria-label="定位到数据">
+          <i data-lucide="scan"></i>
+        </button>
+      </div>
+
+      <div id="active-banner" class="active-banner" hidden>
+        <span class="label">当前激活</span>
+        <strong id="active-version-id"></strong>
+        <span class="rebuild-badge">图待重建</span>
+      </div>
+
+      <div id="map-empty" class="map-empty">
+        <div class="empty-icon"><i data-lucide="route"></i></div>
+        <strong>选择或创建路网版本</strong>
+        <span>版本内的线路将显示在地图上</span>
+      </div>
+
+      <div class="map-legend">
+        <span class="legend-item"><span class="legend-line add"></span>add</span>
+        <span class="legend-item"><span class="legend-line overlay"></span>overlay</span>
+      </div>
+
+      <aside id="inspector" class="inspector" hidden>
+        <div class="inspector-head">
+          <div class="inspector-title">
+            <strong id="inspect-id"></strong>
+            <span id="inspect-description">—</span>
+          </div>
+          <button id="close-inspector" class="icon-button" type="button" data-tooltip="关闭详情" aria-label="关闭详情">
+            <i data-lucide="x"></i>
+          </button>
+        </div>
+        <div id="inspect-body" class="inspector-body"></div>
+      </aside>
+    </section>
+  </main>
+</div>
+
+<div id="busy" class="busy-indicator" hidden>
+  <span class="spinner"></span>
+  <span id="busy-text">处理中</span>
+</div>
+<div id="toast-stack" class="toast-stack"></div>
+
+<dialog id="network-dialog">
+  <div class="dialog-head">
+    <div class="dialog-icon"><i data-lucide="folder-plus"></i></div>
+    <h2>新建路网</h2>
+  </div>
+  <div class="dialog-body">
+    路网 ID 将用于版本目录和建图配置。
+    <input id="network-name-input" type="text" maxlength="128" placeholder="例如：driving-hgv-yard"
+           pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,127}" />
+  </div>
+  <div class="dialog-actions">
+    <button id="network-cancel" class="secondary-button" type="button">取消</button>
+    <button id="network-confirm" class="primary-button" type="button">创建路网</button>
+  </div>
+</dialog>
+
+<dialog id="confirm-dialog">
+  <div class="dialog-head">
+    <div class="dialog-icon"><i data-lucide="git-branch"></i></div>
+    <h2 id="confirm-title">确认操作</h2>
+  </div>
+  <div id="confirm-message" class="dialog-body"></div>
+  <div class="dialog-actions">
+    <button id="confirm-cancel" class="secondary-button" type="button">取消</button>
+    <button id="confirm-accept" class="primary-button" type="button">确认</button>
+  </div>
+</dialog>
+
+<script>
+const API_BASE = location.protocol === 'file:'
+  ? 'http://localhost:8082/gr'
+  : new URL('.', location.href).pathname.replace(/\/$/, '');
+const NETWORK_STORAGE_KEY = 'geovis-road-network-id';
+const COLORS = {
+  add: '#16a46b',
+  overlay: '#d98a17',
+  selected: '#2463eb'
+};
+
+const state = {
+  networks: [],
+  networkId: localStorage.getItem(NETWORK_STORAGE_KEY) || 'driving-hgv',
+  versions: [],
+  active: null,
+  selected: null,
+  sources: [],
+  sourceSequence: 0,
+  busy: false,
+  viewer: null,
+  previewEntities: [],
+  previewBounds: null,
+  previewRequest: 0
+};
+
+const els = {
+  networkSelect: document.getElementById('network-select'),
+  networkCaption: document.getElementById('network-caption'),
+  activeSummary: document.getElementById('active-summary'),
+  activeBanner: document.getElementById('active-banner'),
+  activeVersionId: document.getElementById('active-version-id'),
+  versionDescription: document.getElementById('version-description'),
+  sources: document.getElementById('sources'),
+  createSummary: document.getElementById('create-summary'),
+  createVersion: document.getElementById('create-version'),
+  versionList: document.getElementById('version-list'),
+  versionCount: document.getElementById('version-count'),
+  inspector: document.getElementById('inspector'),
+  inspectId: document.getElementById('inspect-id'),
+  inspectDescription: document.getElementById('inspect-description'),
+  inspectBody: document.getElementById('inspect-body'),
+  mapEmpty: document.getElementById('map-empty'),
+  busy: document.getElementById('busy'),
+  busyText: document.getElementById('busy-text'),
+  toastStack: document.getElementById('toast-stack'),
+  networkDialog: document.getElementById('network-dialog'),
+  networkNameInput: document.getElementById('network-name-input'),
+  confirmDialog: document.getElementById('confirm-dialog'),
+  confirmTitle: document.getElementById('confirm-title'),
+  confirmMessage: document.getElementById('confirm-message'),
+  confirmAccept: document.getElementById('confirm-accept'),
+  basemapSelect: document.getElementById('basemap-select')
+};
+
+function icon(name) {
+  return `<i data-lucide="${name}"></i>`;
+}
+
+function refreshIcons() {
+  if (window.lucide) {
+    window.lucide.createIcons({
+      attrs: { 'stroke-width': 1.9 }
+    });
+  }
+}
+
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#039;');
+}
+
+function formatDate(value) {
+  if (!value) return '—';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleString('zh-CN', {
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit'
+  });
+}
+
+function formatLength(meters) {
+  const value = Number(meters || 0);
+  if (!Number.isFinite(value)) return '—';
+  return value >= 1000 ? `${(value / 1000).toFixed(2)} km` : `${value.toFixed(0)} m`;
+}
+
+function shortVersion(id) {
+  if (!id) return '—';
+  return id.length > 27 ? `${id.slice(0, 16)}…${id.slice(-8)}` : id;
+}
+
+function statusLabel(status) {
+  return { DRAFT: '草稿', READY: '待发布', PUBLISHED: '已发布' }[status] || status || '未知';
+}
+
+function setBusy(value, text = '处理中') {
+  state.busy = value;
+  els.busy.hidden = !value;
+  els.busyText.textContent = text;
+  document.querySelectorAll('[data-requires-idle]').forEach(el => {
+    el.disabled = value || el.dataset.disabledByState === 'true';
+  });
+  els.createVersion.disabled = value;
+}
+
+function toast(message, type = 'info') {
+  const toastEl = document.createElement('div');
+  toastEl.className = `toast ${type}`;
+  const iconName = type === 'success' ? 'circle-check'
+    : type === 'error' ? 'circle-x'
+      : type === 'warning' ? 'triangle-alert' : 'info';
+  toastEl.innerHTML = `${icon(iconName)}<span>${escapeHtml(message)}</span>`;
+  els.toastStack.appendChild(toastEl);
+  refreshIcons(toastEl);
+  window.setTimeout(() => {
+    toastEl.style.opacity = '0';
+    toastEl.style.transform = 'translateY(8px)';
+    window.setTimeout(() => toastEl.remove(), 180);
+  }, 4400);
+}
+
+async function api(path, options = {}) {
+  const response = await fetch(`${API_BASE}${path}`, options);
+  const contentType = response.headers.get('content-type') || '';
+  const body = contentType.includes('json')
+    ? await response.json().catch(() => ({}))
+    : await response.text().catch(() => '');
+  if (!response.ok) {
+    const message = typeof body === 'object' ? body.error : body;
+    throw new Error(message || `HTTP ${response.status}`);
+  }
+  return body;
+}
+
+function newSource() {
+  state.sourceSequence++;
+  return {
+    key: `source-${state.sourceSequence}`,
+    file: null,
+    mode: 'add',
+    snapRadius: 25,
+    matchTolerance: 20,
+    overlayTags: 'maxheight,maxwidth,maxweight,maxlength,maxaxleload,maxgradient,maxforddepth,maxbridgeload',
+    tags: ''
+  };
+}
+
+function ensureSources() {
+  if (!state.sources.length) state.sources.push(newSource());
+}
+
+function renderSources() {
+  ensureSources();
+  els.sources.innerHTML = state.sources.map((source, index) => {
+    const fileName = source.file ? source.file.name : '';
+    return `
+      <article class="source-item" data-source-key="${source.key}">
+        <div class="source-head">
+          <span class="source-index">${index + 1}</span>
+          <span class="source-title">${fileName ? escapeHtml(fileName) : `来源 ${index + 1}`}</span>
+          <button class="icon-button" type="button" data-remove-source="${source.key}"
+                  data-tooltip="移除来源" aria-label="移除来源" ${state.sources.length === 1 ? 'disabled' : ''}>
+            ${icon('trash-2')}
+          </button>
+        </div>
+        <div class="source-body">
+          <label class="file-drop ${source.file ? 'has-file' : ''}">
+            <input type="file" accept=".geojson,.json,application/geo+json,application/json"
+                   data-file-source="${source.key}" hidden />
+            <span class="file-icon">${icon(source.file ? 'file-check-2' : 'upload')}</span>
+            <span class="file-copy">
+              <strong>${source.file ? escapeHtml(source.file.name) : '选择 GeoJSON 文件'}</strong>
+              <span>${source.file ? `${(source.file.size / 1024).toFixed(1)} KB` : '支持单个 Feature 或 FeatureCollection'}</span>
+            </span>
+          </label>
+          <div class="source-field">
+            <label>模式</label>
+            <div class="segmented">
+              <button type="button" data-source-mode="${source.key}" data-mode="add"
+                      class="${source.mode === 'add' ? 'active' : ''}">add</button>
+              <button type="button" data-source-mode="${source.key}" data-mode="overlay"
+                      class="${source.mode === 'overlay' ? 'active' : ''}">overlay</button>
+            </div>
+          </div>
+          ${source.mode === 'add' ? `
+            <div class="source-grid">
+              <div class="source-field">
+                <label>吸附半径（米）</label>
+                <input type="number" min="0" max="500" step="1"
+                       data-source-field="snapRadius" data-source-key="${source.key}"
+                       value="${escapeHtml(source.snapRadius)}" />
+              </div>
+              <div class="source-field">
+                <label>默认标签</label>
+                <input type="text" placeholder="highway=service,access=private"
+                       data-source-field="tags" data-source-key="${source.key}"
+                       value="${escapeHtml(source.tags)}" />
+              </div>
+            </div>
+          ` : `
+            <div class="source-grid">
+              <div class="source-field">
+                <label>匹配容差（米）</label>
+                <input type="number" min="1" max="200" step="1"
+                       data-source-field="matchTolerance" data-source-key="${source.key}"
+                       value="${escapeHtml(source.matchTolerance)}" />
+              </div>
+              <div class="source-field">
+                <label>覆盖字段</label>
+                <input type="text" data-source-field="overlayTags" data-source-key="${source.key}"
+                       value="${escapeHtml(source.overlayTags)}" />
+              </div>
+            </div>
+            <div class="source-note">按几何匹配已有路网，并覆盖限高、限宽、限重等属性。</div>
+          `}
+        </div>
+      </article>
+    `;
+  }).join('');
+  updateCreateSummary();
+  refreshIcons(els.sources);
+}
+
+function updateCreateSummary() {
+  const selected = state.sources.filter(source => source.file).length;
+  els.createSummary.innerHTML = `<strong>${selected}</strong> / ${state.sources.length} 个来源已选择`;
+}
+
+function parseTagText(value) {
+  const tags = {};
+  String(value || '').split(',').forEach(item => {
+    const pair = item.trim();
+    if (!pair) return;
+    const separator = pair.indexOf('=');
+    if (separator <= 0) return;
+    tags[pair.slice(0, separator).trim()] = pair.slice(separator + 1).trim();
+  });
+  return tags;
+}
+
+async function handleSourceFileChange(sourceKey, file) {
+  const source = state.sources.find(item => item.key === sourceKey);
+  if (!source || !file) return;
+  source.file = file;
+  renderSources();
+  try {
+    const text = await file.text();
+    const geoJson = JSON.parse(text);
+    await renderDraftPreview();
+    toast(`${file.name} 已载入预览`, 'success');
+  } catch (error) {
+    toast(`GeoJSON 解析失败：${error.message}`, 'error');
+  }
+}
+
+function collectLineStrings(geometry, output) {
+  if (!geometry) return;
+  if (geometry.type === 'LineString') {
+    if (Array.isArray(geometry.coordinates) && geometry.coordinates.length > 1) {
+      output.push(geometry.coordinates);
+    }
+    return;
+  }
+  if (geometry.type === 'MultiLineString') {
+    (geometry.coordinates || []).forEach(line => {
+      if (Array.isArray(line) && line.length > 1) output.push(line);
+    });
+    return;
+  }
+  if (geometry.type === 'GeometryCollection') {
+    (geometry.geometries || []).forEach(child => collectLineStrings(child, output));
+  }
+}
+
+function extractLines(geoJson) {
+  const lines = [];
+  if (geoJson.type === 'FeatureCollection') {
+    (geoJson.features || []).forEach(feature => collectLineStrings(feature.geometry, lines));
+  } else if (geoJson.type === 'Feature') {
+    collectLineStrings(geoJson.geometry, lines);
+  } else {
+    collectLineStrings(geoJson, lines);
+  }
+  return lines;
+}
+
+function initMap() {
+  if (!window.Cesium) {
+    document.getElementById('cesiumContainer').style.background = '#dce4ee';
+    return;
+  }
+  try {
+    state.viewer = new Cesium.Viewer('cesiumContainer', {
+      baseLayer: false,
+      baseLayerPicker: false,
+      geocoder: false,
+      homeButton: false,
+      sceneModePicker: false,
+      navigationHelpButton: false,
+      animation: false,
+      timeline: false,
+      fullscreenButton: false,
+      infoBox: false,
+      selectionIndicator: false,
+      terrainProvider: new Cesium.EllipsoidTerrainProvider()
+    });
+    state.viewer.scene.globe.baseColor = Cesium.Color.fromCssColorString('#dce4ee');
+    state.viewer.scene.globe.depthTestAgainstTerrain = false;
+    state.viewer.camera.setView({
+      destination: Cesium.Cartesian3.fromDegrees(121.52, 25.03, 22000),
+      orientation: {
+        heading: 0,
+        pitch: Cesium.Math.toRadians(-58),
+        roll: 0
+      }
+    });
+    setBasemap('imagery');
+  } catch (error) {
+    console.warn('Cesium initialization failed', error);
+    toast('地图初始化失败，管理功能仍可使用', 'warning');
+  }
+}
+
+function addImagery(url, maximumLevel = 19) {
+  return state.viewer.imageryLayers.addImageryProvider(
+    new Cesium.UrlTemplateImageryProvider({
+      url,
+      tilingScheme: new Cesium.WebMercatorTilingScheme(),
+      maximumLevel
+    })
+  );
+}
+
+function setBasemap(kind) {
+  if (!state.viewer) return;
+  state.viewer.imageryLayers.removeAll();
+  if (kind === 'imagery') {
+    addImagery('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}');
+    addImagery('https://services.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', 18);
+  } else if (kind === 'osm') {
+    addImagery(`${API_BASE}/tiles/osm/{z}/{x}/{y}.png`);
+  }
+  state.viewer.scene.globe.showGroundAtmosphere = kind !== 'plain';
+}
+
+function clearPreview() {
+  if (state.viewer) {
+    state.previewEntities.forEach(entity => state.viewer.entities.remove(entity));
+  }
+  state.previewEntities = [];
+  state.previewBounds = null;
+  els.mapEmpty.hidden = false;
+}
+
+function addPreviewLine(coordinates, color, width = 4) {
+  if (!state.viewer || !Array.isArray(coordinates) || coordinates.length < 2) return;
+  const positions = coordinates
+    .filter(point => Array.isArray(point) && point.length >= 2)
+    .map(point => Cesium.Cartesian3.fromDegrees(Number(point[0]), Number(point[1])));
+  if (positions.length < 2) return;
+  const entity = state.viewer.entities.add({
+    polyline: {
+      positions,
+      width,
+      material: Cesium.Color.fromCssColorString(color),
+      clampToGround: true,
+      arcType: Cesium.ArcType.GEODESIC
+    }
+  });
+  state.previewEntities.push(entity);
+
+  const values = coordinates
+    .filter(point => Array.isArray(point) && point.length >= 2)
+    .map(point => [Number(point[1]), Number(point[0])])
+    .filter(point => point.every(Number.isFinite));
+  if (!values.length) return;
+  if (!state.previewBounds) {
+    state.previewBounds = {
+      west: values[0][1], east: values[0][1],
+      south: values[0][0], north: values[0][0]
+    };
+  }
+  values.forEach(([lat, lon]) => {
+    state.previewBounds.west = Math.min(state.previewBounds.west, lon);
+    state.previewBounds.east = Math.max(state.previewBounds.east, lon);
+    state.previewBounds.south = Math.min(state.previewBounds.south, lat);
+    state.previewBounds.north = Math.max(state.previewBounds.north, lat);
+  });
+}
+
+async function renderDraftPreview() {
+  const requestId = ++state.previewRequest;
+  clearPreview();
+  let lineCount = 0;
+  for (const source of state.sources) {
+    if (!source.file) continue;
+    try {
+      const geoJson = JSON.parse(await source.file.text());
+      const lines = extractLines(geoJson);
+      const color = COLORS[source.mode] || COLORS.add;
+      lines.forEach(line => {
+        addPreviewLine(line, color);
+        lineCount++;
+      });
+    } catch (error) {
+      console.warn(`Preview failed for ${source.file.name}`, error);
+    }
+  }
+  if (requestId !== state.previewRequest) return;
+  els.mapEmpty.hidden = lineCount > 0;
+  if (lineCount > 0) fitPreview();
+}
+
+function renderVersionPreview(version) {
+  const requestId = ++state.previewRequest;
+  if (!version) {
+    clearPreview();
+    return;
+  }
+  clearPreview();
+  Promise.all((version.sources || []).map(async source => {
+    try {
+      const response = await fetch(
+        `${API_BASE}/road-networks/${encodeURIComponent(state.networkId)}/versions/${encodeURIComponent(version.version_id)}/sources/${encodeURIComponent(source.source_id)}`);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const geoJson = await response.json();
+      return { source, lines: extractLines(geoJson) };
+    } catch (error) {
+      console.warn(`Preview failed for ${source.source_id}`, error);
+      return { source, lines: [] };
+    }
+  })).then(results => {
+    if (requestId !== state.previewRequest) return;
+    let lineCount = 0;
+    results.forEach(({ source, lines }) => {
+      const color = COLORS[source.mode] || COLORS.add;
+      lines.forEach(line => {
+        addPreviewLine(line, color);
+        lineCount++;
+      });
+    });
+    els.mapEmpty.hidden = lineCount > 0;
+    if (lineCount > 0) fitPreview();
+  });
+}
+
+function fitPreview() {
+  if (!state.viewer || !state.previewBounds) return;
+  const bounds = state.previewBounds;
+  const latPad = Math.max(0.003, (bounds.north - bounds.south) * 0.12);
+  const lonPad = Math.max(0.003, (bounds.east - bounds.west) * 0.12);
+  state.viewer.camera.flyTo({
+    destination: Cesium.Rectangle.fromDegrees(
+      bounds.west - lonPad,
+      bounds.south - latPad,
+      bounds.east + lonPad,
+      bounds.north + latPad
+    ),
+    duration: 1.1
+  });
+}
+
+function renderNetworkSelect() {
+  const available = [...state.networks];
+  if (state.networkId && !available.includes(state.networkId)) {
+    available.unshift(state.networkId);
+  }
+  els.networkSelect.innerHTML = available
+    .map(id => `<option value="${escapeHtml(id)}">${escapeHtml(id)}</option>`).join('')
+    + '<option value="__new__">＋ 新建路网</option>';
+  els.networkSelect.value = state.networkId;
+  els.networkCaption.textContent = state.networkId;
+}
+
+function renderActiveSummary() {
+  if (!state.active) {
+    els.activeSummary.innerHTML = '<span class="status-dot"></span><span>无激活版本</span>';
+    els.activeBanner.hidden = true;
+    return;
+  }
+  els.activeSummary.innerHTML = `
+    <span class="status-dot live"></span>
+    <span class="active-version-label">${escapeHtml(shortVersion(state.active.version_id))}</span>
+    <span class="rebuild-chip">图待重建</span>
+  `;
+  els.activeVersionId.textContent = shortVersion(state.active.version_id);
+  els.activeBanner.hidden = false;
+}
+
+function actionButtons(version) {
+  const buttons = [];
+  buttons.push(`
+    <button class="icon-button" type="button" data-action="inspect" data-version-id="${version.version_id}"
+            data-tooltip="查看详情" aria-label="查看详情">${icon('panel-right-open')}</button>
+  `);
+  if (version.status !== 'PUBLISHED') {
+    buttons.push(`
+      <button class="icon-button" type="button" data-action="validate" data-version-id="${version.version_id}"
+              data-tooltip="重新校验" aria-label="重新校验" data-requires-idle>${icon('badge-check')}</button>
+    `);
+  }
+  if (version.status === 'READY') {
+    buttons.push(`
+      <button class="icon-button" type="button" data-action="publish" data-version-id="${version.version_id}"
+              data-tooltip="发布并激活" aria-label="发布并激活" data-requires-idle>${icon('upload')}</button>
+    `);
+  }
+  if (version.status === 'PUBLISHED' && !version.active) {
+    buttons.push(`
+      <button class="icon-button" type="button" data-action="activate" data-version-id="${version.version_id}"
+              data-tooltip="激活此版本" aria-label="激活此版本" data-requires-idle>${icon('rotate-ccw')}</button>
+    `);
+  }
+  return buttons.join('');
+}
+
+function renderVersionList() {
+  els.versionCount.textContent = String(state.versions.length);
+  if (!state.versions.length) {
+    els.versionList.innerHTML = `
+      <div class="empty-list">
+        <span>暂无版本</span>
+      </div>
+    `;
+    return;
+  }
+  els.versionList.innerHTML = state.versions.map(version => {
+    const validation = version.validation || {};
+    const activeClass = version.active ? ' active' : '';
+    const selectedClass = state.selected?.version_id === version.version_id ? ' selected' : '';
+    return `
+      <div class="version-row${activeClass}${selectedClass}" data-version-row="${version.version_id}"
+           tabindex="0" role="button" aria-label="查看版本 ${escapeHtml(version.version_id)}">
+        <div class="version-top">
+          <span class="version-id">${escapeHtml(shortVersion(version.version_id))}</span>
+          ${version.active ? '<span class="active-pill">激活</span>' : ''}
+          <span class="status-pill ${version.status}">${statusLabel(version.status)}</span>
+        </div>
+        <div class="version-description">${escapeHtml(version.description || '无描述')}</div>
+        <div class="version-meta">
+          <span>${icon('files')}${version.sources?.length || 0} 来源</span>
+          <span>${icon('circle-alert')}${validation.error_count || 0} 错误</span>
+          <span>${icon('clock-3')}${escapeHtml(formatDate(version.created_at))}</span>
+        </div>
+        <div class="version-actions">${actionButtons(version)}</div>
+      </div>
+    `;
+  }).join('');
+  refreshIcons(els.versionList);
+  document.querySelectorAll('[data-requires-idle]').forEach(el => {
+    el.disabled = state.busy || el.dataset.disabledByState === 'true';
+  });
+}
+
+function renderInspector() {
+  const version = state.selected;
+  if (!version) {
+    els.inspector.hidden = true;
+    return;
+  }
+  els.inspector.hidden = false;
+  els.inspectId.textContent = version.version_id;
+  els.inspectDescription.textContent = version.description || '无描述';
+  const validation = version.validation || {};
+  const issues = validation.issues || [];
+  const sourceRows = (version.sources || []).map(source => `
+    <div class="source-summary">
+      <div class="source-summary-top">
+        <span class="mode-chip ${source.mode}">${escapeHtml(source.mode)}</span>
+        <strong>${escapeHtml(source.source_id)} · ${escapeHtml(source.stored_file)}</strong>
+      </div>
+      <p>${source.feature_count || 0} 要素 · ${source.segment_count || 0} 线段 · ${formatLength(source.length_meters)}</p>
+    </div>
+  `).join('');
+  const issueRows = issues.length ? issues.map(issue => `
+    <div class="issue-item ${issue.severity}">
+      <strong>${escapeHtml(issue.code || issue.severity)}</strong>
+      ${escapeHtml(issue.message || '')}
+    </div>
+  `).join('') : '<div class="source-summary"><p>校验未发现问题</p></div>';
+
+  let actionHtml = '';
+  if (version.status !== 'PUBLISHED') {
+    actionHtml += `
+      <button class="secondary-button" type="button" data-inspect-action="validate" data-requires-idle>
+        ${icon('badge-check')} 校验
+      </button>
+    `;
+  }
+  if (version.status === 'READY') {
+    actionHtml += `
+      <button class="primary-button" type="button" data-inspect-action="publish" data-requires-idle>
+        ${icon('upload')} 发布并激活
+      </button>
+    `;
+  }
+  if (version.status === 'PUBLISHED' && !version.active) {
+    actionHtml += `
+      <button class="primary-button" type="button" data-inspect-action="activate" data-requires-idle>
+        ${icon('rotate-ccw')} 激活此版本
+      </button>
+    `;
+  }
+
+  els.inspectBody.innerHTML = `
+    <div class="detail-grid">
+      <div class="detail-cell">
+        <label>状态</label>
+        <strong>${statusLabel(version.status)}</strong>
+      </div>
+      <div class="detail-cell">
+        <label>来源</label>
+        <strong>${version.sources?.length || 0}</strong>
+      </div>
+      <div class="detail-cell">
+        <label>要素 / 线段</label>
+        <strong>${validation.feature_count || 0} / ${validation.segment_count || 0}</strong>
+      </div>
+      <div class="detail-cell">
+        <label>总长度</label>
+        <strong>${formatLength(validation.total_length_meters)}</strong>
+      </div>
+      <div class="detail-cell">
+        <label>创建时间</label>
+        <strong>${escapeHtml(formatDate(version.created_at))}</strong>
+      </div>
+      <div class="detail-cell">
+        <label>发布时间</label>
+        <strong>${escapeHtml(formatDate(version.published_at))}</strong>
+      </div>
+    </div>
+    <div class="inspector-section">
+      <h3>来源与统计</h3>
+      <div class="source-summary-list">${sourceRows || '<div class="source-summary"><p>无来源</p></div>'}</div>
+    </div>
+    <div class="inspector-section">
+      <h3>校验结果</h3>
+      <div class="issue-list">${issueRows}</div>
+    </div>
+    ${version.requires_graph_rebuild ? '<div class="rebuild-note">源版本已记录，重建 GraphHopper 图后才会影响路由结果。</div>' : ''}
+    <div class="inspector-actions">
+      ${actionHtml}
+    </div>
+  `;
+  refreshIcons(els.inspector);
+  document.querySelectorAll('[data-requires-idle]').forEach(el => {
+    el.disabled = state.busy || el.dataset.disabledByState === 'true';
+  });
+}
+
+function selectVersion(versionId) {
+  const version = state.versions.find(item => item.version_id === versionId);
+  if (!version) return;
+  state.selected = version;
+  renderVersionList();
+  renderInspector();
+  renderVersionPreview(version);
+}
+
+function switchPane(pane) {
+  document.querySelectorAll('.panel-tab').forEach(button => {
+    const active = button.dataset.pane === pane;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-selected', String(active));
+  });
+  document.getElementById('pane-create').hidden = pane !== 'create';
+  document.getElementById('pane-versions').hidden = pane !== 'versions';
+  if (pane === 'versions' && state.selected) renderInspector();
+}
+
+async function loadNetworks() {
+  const data = await api('/road-networks');
+  state.networks = data.networks || [];
+  if (state.networkId === '__new__') state.networkId = 'driving-hgv';
+  renderNetworkSelect();
+}
+
+async function loadNetwork(selectVersionId = null) {
+  setBusy(true, '读取路网版本');
+  try {
+    localStorage.setItem(NETWORK_STORAGE_KEY, state.networkId);
+    const listData = await api(`/road-networks/${encodeURIComponent(state.networkId)}/versions`);
+    state.versions = listData.versions || [];
+    try {
+      state.active = await api(`/road-networks/${encodeURIComponent(state.networkId)}/active`);
+    } catch (error) {
+      state.active = null;
+    }
+    state.versions = state.versions.map(version => ({
+      ...version,
+      active: Boolean(state.active && version.version_id === state.active.version_id)
+    }));
+    if (state.active) {
+      state.active = state.versions.find(version => version.version_id === state.active.version_id)
+        || state.active;
+    }
+    const selectedId = selectVersionId || state.selected?.version_id;
+    state.selected = state.versions.find(version => version.version_id === selectedId)
+      || state.active
+      || state.versions[0]
+      || null;
+    renderActiveSummary();
+    renderVersionList();
+    renderInspector();
+    renderVersionPreview(state.selected);
+  } finally {
+    setBusy(false);
+  }
+}
+
+function validateMetadata() {
+  const selected = state.sources.filter(source => source.file);
+  if (!selected.length) {
+    throw new Error('请至少选择一个 GeoJSON 文件');
+  }
+  const names = new Set();
+  for (const source of selected) {
+    if (names.has(source.file.name)) {
+      throw new Error(`文件名重复：${source.file.name}`);
+    }
+    names.add(source.file.name);
+  }
+}
+
+async function createVersion() {
+  try {
+    validateMetadata();
+    setBusy(true, '创建并校验版本');
+    const formData = new FormData();
+    const metadata = {
+      description: els.versionDescription.value.trim(),
+      sources: state.sources.filter(source => source.file).map(source => {
+        const item = {
+          file: source.file.name,
+          mode: source.mode
+        };
+        if (source.mode === 'add') {
+          item.snap_radius = Number(source.snapRadius || 0);
+          const tags = parseTagText(source.tags);
+          if (Object.keys(tags).length) item.tags = tags;
+        } else {
+          item.match_tolerance = Number(source.matchTolerance || 20);
+          item.overlay_tags = String(source.overlayTags || '')
+            .split(',').map(value => value.trim()).filter(Boolean);
+        }
+        return item;
+      })
+    };
+    formData.append('metadata', new File(
+      [JSON.stringify(metadata)],
+      'metadata.json',
+      { type: 'application/json' }
+    ));
+    state.sources.filter(source => source.file).forEach(source => {
+      formData.append('files', source.file, source.file.name);
+    });
+
+    const created = await api(
+      `/road-networks/${encodeURIComponent(state.networkId)}/versions/upload`,
+      { method: 'POST', body: formData }
+    );
+    state.sources = [newSource()];
+    els.versionDescription.value = '';
+    renderSources();
+    await loadNetworks();
+    await loadNetwork(created.version_id);
+    switchPane('versions');
+    if (created.status === 'READY') {
+      toast(`版本已创建并通过校验：${shortVersion(created.version_id)}`, 'success');
+    } else {
+      toast(`版本已创建，但存在 ${created.validation?.error_count || 0} 个校验错误`, 'warning');
+    }
+  } catch (error) {
+    toast(error.message || String(error), 'error');
+  } finally {
+    setBusy(false);
+  }
+}
+
+function askConfirm({ title, message, acceptText = '确认', danger = false }) {
+  els.confirmTitle.textContent = title;
+  els.confirmMessage.textContent = message;
+  els.confirmAccept.textContent = acceptText;
+  els.confirmAccept.className = danger ? 'danger-button' : 'primary-button';
+  els.confirmDialog.showModal();
+  return new Promise(resolve => {
+    const close = value => {
+      els.confirmDialog.close();
+      els.confirmAccept.removeEventListener('click', accept);
+      els.confirmCancel.removeEventListener('click', cancel);
+      els.confirmDialog.removeEventListener('cancel', cancel);
+      resolve(value);
+    };
+    const accept = () => close(true);
+    const cancel = event => {
+      if (event) event.preventDefault();
+      close(false);
+    };
+    els.confirmAccept.addEventListener('click', accept);
+    els.confirmCancel.addEventListener('click', cancel);
+    els.confirmDialog.addEventListener('cancel', cancel);
+  });
+}
+
+async function performAction(action, versionId) {
+  const version = state.versions.find(item => item.version_id === versionId);
+  if (!version) return;
+  try {
+    if (action === 'inspect') {
+      selectVersion(versionId);
+      return;
+    } else if (action === 'validate') {
+      setBusy(true, '校验版本');
+      const updated = await api(
+        `/road-networks/${encodeURIComponent(state.networkId)}/versions/${encodeURIComponent(versionId)}/validate`,
+        { method: 'POST' }
+      );
+      toast(updated.validation?.valid ? '校验通过' : `校验发现 ${updated.validation?.error_count || 0} 个错误`,
+        updated.validation?.valid ? 'success' : 'warning');
+    } else if (action === 'publish') {
+      const confirmed = await askConfirm({
+        title: '发布并激活版本',
+        message: '当前路网源版本将切换到该版本。图需要重建后才会影响路由结果。',
+        acceptText: '发布并激活'
+      });
+      if (!confirmed) return;
+      setBusy(true, '发布版本');
+      await api(
+        `/road-networks/${encodeURIComponent(state.networkId)}/versions/${encodeURIComponent(versionId)}/publish`,
+        { method: 'POST' }
+      );
+      toast('版本已发布并激活', 'success');
+    } else if (action === 'activate') {
+      const confirmed = await askConfirm({
+        title: '激活历史版本',
+        message: '激活后，下一次建图将使用该版本的来源数据。',
+        acceptText: '激活版本'
+      });
+      if (!confirmed) return;
+      setBusy(true, '激活版本');
+      await api(
+        `/road-networks/${encodeURIComponent(state.networkId)}/versions/${encodeURIComponent(versionId)}/activate`,
+        { method: 'POST' }
+      );
+      toast('版本已激活', 'success');
+    }
+    await loadNetwork(versionId);
+  } catch (error) {
+    toast(error.message || String(error), 'error');
+  } finally {
+    setBusy(false);
+  }
+}
+
+function openNetworkDialog() {
+  els.networkNameInput.value = '';
+  els.networkDialog.showModal();
+  window.setTimeout(() => els.networkNameInput.focus(), 30);
+}
+
+function createNetwork() {
+  const id = els.networkNameInput.value.trim();
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(id)) {
+    toast('路网 ID 只能包含字母、数字、点、下划线和连字符', 'error');
+    return;
+  }
+  state.networkId = id;
+  state.networks = Array.from(new Set([...state.networks, id])).sort();
+  renderNetworkSelect();
+  els.networkDialog.close();
+  state.selected = null;
+  state.versions = [];
+  state.active = null;
+  renderActiveSummary();
+  renderVersionList();
+  renderInspector();
+  clearPreview();
+  switchPane('create');
+  toast(`已切换到新路网：${id}`, 'success');
+}
+
+document.querySelectorAll('.panel-tab').forEach(button => {
+  button.addEventListener('click', () => switchPane(button.dataset.pane));
+});
+
+els.networkSelect.addEventListener('change', async () => {
+  if (els.networkSelect.value === '__new__') {
+    els.networkSelect.value = state.networkId;
+    openNetworkDialog();
+    return;
+  }
+  state.networkId = els.networkSelect.value;
+  state.selected = null;
+  els.networkCaption.textContent = state.networkId;
+  try {
+    await loadNetwork();
+  } catch (error) {
+    toast(error.message || String(error), 'error');
+  }
+});
+
+document.getElementById('new-network').addEventListener('click', openNetworkDialog);
+document.getElementById('network-cancel').addEventListener('click', () => els.networkDialog.close());
+document.getElementById('network-confirm').addEventListener('click', createNetwork);
+els.networkNameInput.addEventListener('keydown', event => {
+  if (event.key === 'Enter') createNetwork();
+});
+
+document.getElementById('refresh').addEventListener('click', async () => {
+  try {
+    await loadNetworks();
+    await loadNetwork();
+    toast('已刷新', 'success');
+  } catch (error) {
+    toast(error.message || String(error), 'error');
+  }
+});
+
+document.getElementById('add-source').addEventListener('click', () => {
+  state.sources.push(newSource());
+  renderSources();
+});
+document.getElementById('add-source-wide').addEventListener('click', () => {
+  state.sources.push(newSource());
+  renderSources();
+});
+
+els.sources.addEventListener('change', event => {
+  const fileInput = event.target.closest('[data-file-source]');
+  if (fileInput) {
+    handleSourceFileChange(fileInput.dataset.fileSource, fileInput.files?.[0]);
+    return;
+  }
+  const field = event.target.closest('[data-source-field]');
+  if (field) {
+    const source = state.sources.find(item => item.key === field.dataset.sourceKey);
+    if (source) source[field.dataset.sourceField] = field.value;
+  }
+});
+
+els.sources.addEventListener('input', event => {
+  const field = event.target.closest('[data-source-field]');
+  if (!field) return;
+  const source = state.sources.find(item => item.key === field.dataset.sourceKey);
+  if (!source) return;
+  source[field.dataset.sourceField] = field.value;
+});
+
+els.sources.addEventListener('click', event => {
+  const modeButton = event.target.closest('[data-source-mode]');
+  if (modeButton) {
+    const source = state.sources.find(item => item.key === modeButton.dataset.sourceMode);
+    if (source) {
+      source.mode = modeButton.dataset.mode;
+      renderSources();
+      renderDraftPreview();
+    }
+    return;
+  }
+  const removeButton = event.target.closest('[data-remove-source]');
+  if (removeButton) {
+    if (state.sources.length === 1) return;
+    state.sources = state.sources.filter(item => item.key !== removeButton.dataset.removeSource);
+    renderSources();
+    renderDraftPreview();
+  }
+});
+
+els.versionList.addEventListener('click', event => {
+  const action = event.target.closest('[data-action]');
+  if (action) {
+    event.stopPropagation();
+    performAction(action.dataset.action, action.dataset.versionId);
+    return;
+  }
+  const row = event.target.closest('[data-version-row]');
+  if (row) selectVersion(row.dataset.versionRow);
+});
+els.versionList.addEventListener('keydown', event => {
+  if (event.key !== 'Enter' && event.key !== ' ') return;
+  const row = event.target.closest('[data-version-row]');
+  if (!row) return;
+  event.preventDefault();
+  selectVersion(row.dataset.versionRow);
+});
+
+els.inspectBody.addEventListener('click', event => {
+  const button = event.target.closest('[data-inspect-action]');
+  if (!button || !state.selected) return;
+  performAction(button.dataset.inspectAction, state.selected.version_id);
+});
+
+document.getElementById('close-inspector').addEventListener('click', () => {
+  state.selected = null;
+  renderVersionList();
+  renderInspector();
+  clearPreview();
+});
+document.getElementById('fit-preview').addEventListener('click', fitPreview);
+els.basemapSelect.addEventListener('change', () => setBasemap(els.basemapSelect.value));
+els.createVersion.addEventListener('click', createVersion);
+
+window.addEventListener('unhandledrejection', event => {
+  toast(event.reason?.message || String(event.reason), 'error');
+});
+
+async function init() {
+  ensureSources();
+  renderSources();
+  initMap();
+  refreshIcons();
+  try {
+    await loadNetworks();
+    await loadNetwork();
+  } catch (error) {
+    toast(`读取路网失败：${error.message}`, 'error');
+  }
+}
+
+init();
+</script>
+</body>
+</html>

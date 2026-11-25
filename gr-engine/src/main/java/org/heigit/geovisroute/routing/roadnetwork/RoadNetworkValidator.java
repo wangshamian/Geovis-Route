@@ -1,0 +1,280 @@
+package org.heigit.geovisroute.routing.roadnetwork;
+
+import com.graphhopper.util.DistanceCalcEarth;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+
+/**
+ * Validates the custom road GeoJSON sources before they can be published.
+ */
+public class RoadNetworkValidator {
+    private static final Set<String> RESTRICTION_TAGS = Set.of(
+            "maxheight", "maxwidth", "maxweight", "maxlength", "maxaxleload",
+            "maxgradient", "maxforddepth", "maxbridgeload");
+    private static final Set<String> WEIGHT_TAGS = Set.of(
+            "maxweight", "maxaxleload", "maxbridgeload");
+
+    public RoadNetworkValidationReport validate(Path versionDirectory, RoadNetworkVersion version) {
+        RoadNetworkValidationReport report = new RoadNetworkValidationReport();
+        report.setValidatedAt(Instant.now().toString());
+
+        if (version.getSources() == null || version.getSources().isEmpty()) {
+            report.addIssue("ERROR", "NO_SOURCES", null, "路网版本至少需要一个 GeoJSON 来源");
+        } else {
+            Set<String> checksums = new LinkedHashSet<>();
+            for (RoadNetworkVersion.Source source : version.getSources()) {
+                validateSource(versionDirectory, source, report, checksums);
+            }
+        }
+
+        report.setValid(report.getErrorCount() == 0);
+        return report;
+    }
+
+    private void validateSource(Path versionDirectory, RoadNetworkVersion.Source source,
+                                RoadNetworkValidationReport report, Set<String> checksums) {
+        String sourceId = source.getSourceId();
+        Path file = versionDirectory.resolve(source.getStoredFile()).normalize();
+        if (!file.startsWith(versionDirectory.normalize()) || !Files.isRegularFile(file)) {
+            report.addIssue("ERROR", "SOURCE_NOT_FOUND", sourceId,
+                    "找不到版本内保存的 GeoJSON 文件: " + source.getStoredFile());
+            return;
+        }
+
+        String mode = source.getMode() == null
+                ? "add"
+                : source.getMode().trim().toLowerCase(Locale.ROOT);
+        if (!"add".equals(mode) && !"overlay".equals(mode)) {
+            report.addIssue("ERROR", "INVALID_MODE", sourceId,
+                    "mode 只支持 add 或 overlay，当前值: " + source.getMode());
+        }
+        if ("add".equals(mode) && source.getSnapRadius() != null && source.getSnapRadius() < 0) {
+            report.addIssue("ERROR", "INVALID_SNAP_RADIUS", sourceId, "snap_radius 不能小于 0");
+        }
+        if ("overlay".equals(mode) && source.getMatchTolerance() != null
+                && source.getMatchTolerance() <= 0) {
+            report.addIssue("ERROR", "INVALID_MATCH_TOLERANCE", sourceId,
+                    "match_tolerance 必须大于 0");
+        }
+        validateOverlayTags(source, report);
+
+        if (source.getSha256() != null && !checksums.add(source.getSha256())) {
+            report.addIssue("WARNING", "DUPLICATE_SOURCE", sourceId,
+                    "该来源与其他来源内容完全相同，请确认是否重复导入");
+        }
+
+        try {
+            JSONObject root = new JSONObject(Files.readString(file));
+            SourceStats stats = new SourceStats();
+            readRoot(root, sourceId, report, stats);
+
+            source.setFeatureCount(stats.featureCount);
+            source.setSegmentCount(stats.segmentCount);
+            source.setLengthMeters(stats.lengthMeters);
+            report.setFeatureCount(report.getFeatureCount() + stats.featureCount);
+            report.setSegmentCount(report.getSegmentCount() + stats.segmentCount);
+            report.setTotalLengthMeters(report.getTotalLengthMeters() + stats.lengthMeters);
+
+            if (stats.segmentCount == 0) {
+                report.addIssue("ERROR", "NO_LINE_GEOMETRY", sourceId,
+                        "来源中没有可导入的 LineString 或 MultiLineString");
+            }
+        } catch (JSONException e) {
+            report.addIssue("ERROR", "INVALID_GEOJSON", sourceId,
+                    "GeoJSON 解析失败: " + e.getMessage());
+        } catch (IOException e) {
+            report.addIssue("ERROR", "SOURCE_READ_FAILED", sourceId,
+                    "读取 GeoJSON 失败: " + e.getMessage());
+        }
+    }
+
+    private void validateOverlayTags(RoadNetworkVersion.Source source,
+                                     RoadNetworkValidationReport report) {
+        List<String> tags = source.getOverlayTags();
+        if (tags == null || tags.isEmpty()) {
+            return;
+        }
+        for (String tag : tags) {
+            if (tag == null || tag.isBlank()) {
+                continue;
+            }
+            if (!RESTRICTION_TAGS.contains(tag.trim())) {
+                report.addIssue("WARNING", "UNSUPPORTED_OVERLAY_TAG", source.getSourceId(),
+                        "overlay_tags 中的 '" + tag + "' 当前不会被导入");
+            }
+        }
+    }
+
+    private void readRoot(JSONObject root, String sourceId,
+                          RoadNetworkValidationReport report, SourceStats stats) {
+        String type = root.optString("type");
+        if ("FeatureCollection".equals(type)) {
+            JSONArray features = root.optJSONArray("features");
+            if (features == null) {
+                report.addIssue("ERROR", "MISSING_FEATURES", sourceId,
+                        "FeatureCollection 缺少 features 数组");
+                return;
+            }
+            for (int i = 0; i < features.length(); i++) {
+                JSONObject feature = features.optJSONObject(i);
+                if (feature == null) {
+                    report.addIssue("WARNING", "INVALID_FEATURE", sourceId,
+                            "features[" + i + "] 不是有效对象，已忽略");
+                    continue;
+                }
+                readFeature(feature, sourceId, report, stats);
+            }
+        } else if ("Feature".equals(type)) {
+            readFeature(root, sourceId, report, stats);
+        } else {
+            stats.featureCount++;
+            readGeometry(root, null, sourceId, report, stats);
+        }
+    }
+
+    private void readFeature(JSONObject feature, String sourceId,
+                             RoadNetworkValidationReport report, SourceStats stats) {
+        JSONObject geometry = feature.optJSONObject("geometry");
+        if (geometry == null) {
+            report.addIssue("WARNING", "MISSING_GEOMETRY", sourceId,
+                    "发现 geometry 为空的要素，已忽略");
+            return;
+        }
+        stats.featureCount++;
+        readGeometry(geometry, feature.optJSONObject("properties"), sourceId, report, stats);
+    }
+
+    private void readGeometry(JSONObject geometry, JSONObject properties, String sourceId,
+                              RoadNetworkValidationReport report, SourceStats stats) {
+        String type = geometry.optString("type");
+        switch (type) {
+            case "LineString" -> readLine(geometry.optJSONArray("coordinates"), properties,
+                    sourceId, report, stats);
+            case "MultiLineString" -> {
+                JSONArray lines = geometry.optJSONArray("coordinates");
+                if (lines == null) {
+                    report.addIssue("ERROR", "MISSING_COORDINATES", sourceId,
+                            "MultiLineString 缺少 coordinates");
+                    return;
+                }
+                for (int i = 0; i < lines.length(); i++) {
+                    readLine(lines.optJSONArray(i), properties, sourceId, report, stats);
+                }
+            }
+            case "GeometryCollection" -> {
+                JSONArray geometries = geometry.optJSONArray("geometries");
+                if (geometries == null) {
+                    report.addIssue("ERROR", "MISSING_GEOMETRIES", sourceId,
+                            "GeometryCollection 缺少 geometries");
+                    return;
+                }
+                for (int i = 0; i < geometries.length(); i++) {
+                    JSONObject child = geometries.optJSONObject(i);
+                    if (child != null) {
+                        readGeometry(child, properties, sourceId, report, stats);
+                    }
+                }
+            }
+            default -> report.addIssue("WARNING", "UNSUPPORTED_GEOMETRY", sourceId,
+                    "不支持的几何类型: " + type);
+        }
+    }
+
+    private void readLine(JSONArray coordinates, JSONObject properties, String sourceId,
+                          RoadNetworkValidationReport report, SourceStats stats) {
+        if (coordinates == null || coordinates.length() < 2) {
+            report.addIssue("ERROR", "INVALID_LINE", sourceId,
+                    "LineString 至少需要两个坐标点");
+            return;
+        }
+
+        double previousLat = Double.NaN;
+        double previousLon = Double.NaN;
+        int validPoints = 0;
+        for (int i = 0; i < coordinates.length(); i++) {
+            JSONArray position = coordinates.optJSONArray(i);
+            if (position == null || position.length() < 2) {
+                report.addIssue("ERROR", "INVALID_POSITION", sourceId,
+                        "坐标点必须至少包含 [longitude, latitude]");
+                continue;
+            }
+            double lon = position.optDouble(0, Double.NaN);
+            double lat = position.optDouble(1, Double.NaN);
+            if (!Double.isFinite(lon) || !Double.isFinite(lat)
+                    || lon < -180 || lon > 180 || lat < -90 || lat > 90) {
+                report.addIssue("ERROR", "OUT_OF_RANGE_COORDINATE", sourceId,
+                        "非法坐标: [" + lon + ", " + lat + "]");
+                continue;
+            }
+            validPoints++;
+            if (Double.isFinite(previousLat)) {
+                double length = DistanceCalcEarth.DIST_EARTH.calcDist(
+                        previousLat, previousLon, lat, lon);
+                if (length < 0.01) {
+                    report.addIssue("WARNING", "ZERO_LENGTH_SEGMENT", sourceId,
+                            "相邻坐标距离小于 0.01 米，导入时会被跳过");
+                } else {
+                    stats.segmentCount++;
+                    stats.lengthMeters += length;
+                }
+            }
+            previousLat = lat;
+            previousLon = lon;
+        }
+
+        if (validPoints < 2) {
+            report.addIssue("ERROR", "INSUFFICIENT_VALID_POINTS", sourceId,
+                    "一条线在坐标校验后少于两个有效点");
+        }
+        if (properties != null) {
+            validateRestrictionValues(properties, sourceId, report);
+        }
+    }
+
+    private void validateRestrictionValues(JSONObject properties, String sourceId,
+                                           RoadNetworkValidationReport report) {
+        for (String tag : RESTRICTION_TAGS) {
+            if (!properties.has(tag)) {
+                continue;
+            }
+            String raw = String.valueOf(properties.opt(tag)).trim();
+            if (raw.isBlank() || "null".equalsIgnoreCase(raw)) {
+                continue;
+            }
+            String normalized = raw.replace(',', '.');
+            if (normalized.endsWith("%")) {
+                normalized = normalized.substring(0, normalized.length() - 1).trim();
+            }
+            try {
+                double value = Double.parseDouble(normalized);
+                if (!Double.isFinite(value) || value <= 0) {
+                    report.addIssue("ERROR", "INVALID_RESTRICTION_VALUE", sourceId,
+                            tag + " 必须大于 0，当前值: " + raw);
+                }
+                if (WEIGHT_TAGS.contains(tag) && value > 1000) {
+                    report.addIssue("WARNING", "SUSPICIOUS_RESTRICTION_VALUE", sourceId,
+                            tag + " 数值异常偏大: " + raw);
+                }
+            } catch (NumberFormatException e) {
+                report.addIssue("ERROR", "INVALID_RESTRICTION_VALUE", sourceId,
+                        tag + " 无法解析为数值: " + raw);
+            }
+        }
+    }
+
+    private static final class SourceStats {
+        private int featureCount;
+        private int segmentCount;
+        private double lengthMeters;
+    }
+}

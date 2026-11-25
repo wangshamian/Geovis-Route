@@ -28,7 +28,7 @@ import com.graphhopper.routing.lm.LMPreparationHandler;
 import com.graphhopper.routing.lm.LandmarkStorage;
 import com.graphhopper.routing.lm.PrepareLandmarks;
 import com.graphhopper.routing.util.EdgeFilter;
-import com.graphhopper.routing.util.EdgeFilterFactory;
+import com.graphhopper.routing.util.EncodingManager;
 import com.graphhopper.routing.weighting.Weighting;
 import com.graphhopper.storage.BaseGraph;
 import com.graphhopper.storage.CHConfig;
@@ -40,6 +40,7 @@ import org.geotools.feature.SchemaException;
 import org.heigit.geovisroute.common.TravelRangeType;
 import org.heigit.geovisroute.config.EngineProperties;
 import org.heigit.geovisroute.config.profile.CustomRoadNetworkProperties;
+import org.heigit.geovisroute.config.profile.CustomRoadSourceProperties;
 import org.heigit.geovisroute.config.profile.ProfileProperties;
 import org.heigit.geovisroute.fastisochrones.Contour;
 import org.heigit.geovisroute.fastisochrones.Eccentricity;
@@ -62,6 +63,7 @@ import org.heigit.geovisroute.routing.graphhopper.extensions.storages.builders.G
 import org.heigit.geovisroute.routing.graphhopper.extensions.storages.builders.HereTrafficGraphStorageBuilder;
 import org.heigit.geovisroute.routing.graphhopper.extensions.util.GRParameters;
 import org.heigit.geovisroute.routing.graphhopper.extensions.weighting.HgvAccessWeighting;
+import org.heigit.geovisroute.routing.roadnetwork.RoadNetworkStore;
 import org.heigit.geovisroute.util.AppInfo;
 import org.heigit.geovisroute.util.CoordTools;
 import org.locationtech.jts.geom.Coordinate;
@@ -201,22 +203,112 @@ public class GRGraphHopper extends GraphHopperGtfs {
         CustomRoadNetworkProperties customRoads = profileProperties == null || profileProperties.getBuild() == null
                 ? null
                 : profileProperties.getBuild().getCustomRoads();
-        if (customRoads != null && customRoads.getFile() != null && !customRoads.getFile().isBlank()) {
-            if (Files.isRegularFile(Path.of(customRoads.getFile()))) {
-                LOGGER.info("正在从 '{}' 导入自定义路网", customRoads.getFile());
-                new CustomRoadNetworkImporter(getBaseGraph(), getEncodingManager(), getOSMParsers())
-                        .importRoads(customRoads);
-            } else {
-                LOGGER.warn("配置的自定义路网文件不存在，跳过: {}", customRoads.getFile());
+        CustomRoadNetworkImporter importer =
+                new CustomRoadNetworkImporter(getBaseGraph(), getEncodingManager(), getOSMParsers());
+        CustomRoadNetworkProperties effectiveConfig = customRoads == null
+                ? new CustomRoadNetworkProperties()
+                : customRoads;
+        if (customRoads != null) {
+            int imported = importConfiguredSources(customRoads, importer);
+            LOGGER.info("建图自定义路网输入完成: sources={}, profile={}",
+                    imported, profileProperties.getProfileName());
+        }
+
+        if (effectiveConfig.isReplayStorage()) {
+            replayDynamicRoads(effectiveConfig, importer);
+        } else {
+            LOGGER.info("已关闭 custom-roads 运行期记录重放: profile={}", profileProperties.getProfileName());
+        }
+    }
+
+    private int importConfiguredSources(CustomRoadNetworkProperties customRoads,
+                                        CustomRoadNetworkImporter importer) {
+        int imported = importManagedNetwork(customRoads, importer);
+        List<CustomRoadSourceProperties> sources = customRoads.getSources();
+        if (sources != null && !sources.isEmpty()) {
+            for (CustomRoadSourceProperties source : sources) {
+                if (source == null || source.getFile() == null || source.getFile().isBlank()) {
+                    LOGGER.warn("跳过未配置 file 的自定义路网来源: profile={}", profileProperties.getProfileName());
+                    continue;
+                }
+                CustomRoadNetworkProperties sourceConfig = buildSourceConfig(customRoads, source);
+                if (importSource(sourceConfig, importer, "sources")) {
+                    imported++;
+                }
+            }
+        } else if (customRoads.getFile() != null && !customRoads.getFile().isBlank()
+                && importSource(customRoads, importer, "file")) {
+            imported++;
+        }
+        return imported;
+    }
+
+    private int importManagedNetwork(CustomRoadNetworkProperties customRoads,
+                                     CustomRoadNetworkImporter importer) {
+        String networkId = customRoads.getManagedNetworkId();
+        if (networkId == null || networkId.isBlank()) {
+            return 0;
+        }
+        String storeDir = customRoads.getManagedStoreDir() == null
+                || customRoads.getManagedStoreDir().isBlank()
+                ? "./road-networks"
+                : customRoads.getManagedStoreDir();
+        RoadNetworkStore store = new RoadNetworkStore(Path.of(storeDir));
+        int imported = 0;
+        for (CustomRoadSourceProperties source : store.resolveActiveSources(networkId)) {
+            CustomRoadNetworkProperties sourceConfig = buildSourceConfig(customRoads, source);
+            if (importSource(sourceConfig, importer, "managed:" + networkId)) {
+                imported++;
             }
         }
-        replayDynamicRoads(customRoads);
+        LOGGER.info("已从激活版本导入路网 {} 的 {} 个来源到 profile {}",
+                networkId, imported, profileProperties.getProfileName());
+        return imported;
+    }
+
+    private CustomRoadNetworkProperties buildSourceConfig(CustomRoadNetworkProperties defaults,
+                                                          CustomRoadSourceProperties source) {
+        CustomRoadNetworkProperties config = new CustomRoadNetworkProperties();
+        config.setFile(source.getFile());
+        config.setMode(source.getMode() != null ? source.getMode() : defaults.getMode());
+        config.setSnapRadius(source.getSnapRadius() != null ? source.getSnapRadius() : defaults.getSnapRadius());
+        config.setMatchTolerance(source.getMatchTolerance() != null
+                ? source.getMatchTolerance()
+                : defaults.getMatchTolerance());
+        if (source.getOverlayTags() != null) {
+            config.setOverlayTags(new ArrayList<>(source.getOverlayTags()));
+        } else if (defaults.getOverlayTags() != null) {
+            config.setOverlayTags(new ArrayList<>(defaults.getOverlayTags()));
+        }
+        if (source.getTags() != null) {
+            config.setTags(new LinkedHashMap<>(source.getTags()));
+        } else if (defaults.getTags() != null) {
+            config.setTags(new LinkedHashMap<>(defaults.getTags()));
+        }
+        config.setStorageDir(defaults.getStorageDir());
+        config.setReplayStorage(false);
+        return config;
+    }
+
+    private boolean importSource(CustomRoadNetworkProperties config,
+                                 CustomRoadNetworkImporter importer,
+                                 String sourceType) {
+        Path file = Path.of(config.getFile());
+        if (!Files.isRegularFile(file)) {
+            LOGGER.warn("配置的自定义路网文件不存在，跳过: {} (source={})", config.getFile(), sourceType);
+            return false;
+        }
+        LOGGER.info("正在从 '{}' 导入自定义路网: profile={}, mode={}, source={}",
+                config.getFile(), profileProperties.getProfileName(), config.getMode(), sourceType);
+        importer.importRoads(config);
+        return true;
     }
 
     /**
      * 建图时重放通过运行时接口动态加载的自定义路网记录。
      */
-    private void replayDynamicRoads(CustomRoadNetworkProperties customRoads) {
+    private void replayDynamicRoads(CustomRoadNetworkProperties customRoads,
+                                    CustomRoadNetworkImporter importer) {
         if (profileProperties == null) {
             return;
         }
@@ -232,8 +324,7 @@ public class GRGraphHopper extends GraphHopperGtfs {
             }
             LOGGER.info("正在重放动态路网 {}（mode={}）到 profile {}",
                     upload.getFileName(), upload.getMode(), profileProperties.getProfileName());
-            new CustomRoadNetworkImporter(getBaseGraph(), getEncodingManager(), getOSMParsers())
-                    .importGeoJson(upload.getGeoJson(), CustomRoadStore.toConfig(upload));
+            importer.importGeoJson(upload.getGeoJson(), CustomRoadStore.toConfig(upload));
             replayed++;
         }
         LOGGER.info("已重放动态路网 {} 条到 profile {}", replayed, profileProperties.getProfileName());
@@ -320,7 +411,7 @@ public class GRGraphHopper extends GraphHopperGtfs {
                                     PathDetailsBuilderFactory pathBuilderFactory, TranslationMap trMap, RouterConfig routerConfig,
                                     WeightingFactory weightingFactory, Map<String, RoutingCHGraph> chGraphs, Map<String, LandmarkStorage> landmarks) {
         GRRouter r = new GRRouter(orsGraph, encodingManager,locationIndex, profilesByName, pathBuilderFactory, trMap, routerConfig, weightingFactory, chGraphs, landmarks);
-        r.setEdgeFilterFactory((EdgeFilterFactory) new GREdgeFilterFactory());
+        r.setEdgeFilterFactory(new GREdgeFilterFactory());
 //        r.setPathProcessorFactory(pathProcessorFactory);
 
         if (!(orsGraph instanceof GRGraph))
@@ -340,6 +431,17 @@ public class GRGraphHopper extends GraphHopperGtfs {
         r.setCoreLandmarks(coreLandmarks);
 
         return r;
+    }
+
+    @Override
+    protected Router doCreateRouter(BaseGraph baseGraph, EncodingManager encodingManager, LocationIndex locationIndex,
+                                    Map<String, Profile> profilesByName, PathDetailsBuilderFactory pathBuilderFactory,
+                                    TranslationMap trMap, RouterConfig routerConfig, WeightingFactory weightingFactory,
+                                    Map<String, RoutingCHGraph> chGraphs, Map<String, LandmarkStorage> landmarks) {
+        Router router = super.doCreateRouter(baseGraph, encodingManager, locationIndex, profilesByName,
+                pathBuilderFactory, trMap, routerConfig, weightingFactory, chGraphs, landmarks);
+        router.setEdgeFilterFactory(new GREdgeFilterFactory());
+        return router;
     }
 
     @Override

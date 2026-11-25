@@ -45,8 +45,12 @@ public class GREdgeFilterFactory implements EdgeFilterFactory {
         /* 默认边过滤器，接受指定车辆的两个方向。GraphHopper 11 将车辆
          * 通行权限保留在图自身的 EncodingManager 中，临时的 SimpleBooleanEncodedValue 没有位位置，
          * 因此会拒绝所有边。 */
-        String ghVehicle = FlagEncoderNames.getGHVehicleName(encodeName);
-        edgeFilters.add(AccessFilter.allEdges(encodingManager.getBooleanEncodedValue(VehicleAccess.key(ghVehicle))));
+        String vehicleName = opts == null ? encodeName : opts.getString("routing_vehicle_name", encodeName);
+        String ghVehicle = FlagEncoderNames.getGHVehicleName(vehicleName);
+        String accessKey = VehicleAccess.key(ghVehicle);
+        if (encodingManager.hasEncodedValue(accessKey)) {
+            edgeFilters.add(AccessFilter.allEdges(encodingManager.getBooleanEncodedValue(accessKey)));
+        }
         try {
             if (opts == null) {
                 opts = new PMap();
@@ -59,7 +63,9 @@ public class GREdgeFilterFactory implements EdgeFilterFactory {
 
             /* 重型车辆过滤器 */
             if (opts.has("edgefilter_hgv")) {
-                edgeFilters.add(new HeavyVehicleEdgeFilter(opts.getInt("edgefilter_hgv", 0), opts.getObject("routing_profile_params", new VehicleParameters()), baseGraph));
+                edgeFilters.add(new HeavyVehicleEdgeFilter(opts.getInt("edgefilter_hgv", 0),
+                        opts.getObject("routing_profile_params", new VehicleParameters()),
+                        baseGraph, encodingManager));
             }
 
             /* 轮椅过滤器 */

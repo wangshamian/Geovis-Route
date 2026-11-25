@@ -391,6 +391,9 @@
       <button class="act" id="roads-apply" type="button">加载到路网</button>
       <button class="act secondary" id="roads-list" type="button">刷新已保存记录</button>
     </div>
+    <div class="row">
+      <button class="act secondary" id="roads-manager" type="button">进入路网版本管理</button>
+    </div>
     <div class="result" id="roads-result"></div>
     <div class="result" id="roads-records"></div>
   </div>
@@ -2600,6 +2603,9 @@ async function refreshRoadsList() {
 
 document.getElementById('roads-apply').addEventListener('click', applyRoads);
 document.getElementById('roads-list').addEventListener('click', refreshRoadsList);
+document.getElementById('roads-manager').addEventListener('click', () => {
+  window.open('road-network-manager.html', '_blank', 'noopener');
+});
 
 window.addEventListener('error', (e) => showError('页面脚本错误：' + (e.message || e.error)));
 

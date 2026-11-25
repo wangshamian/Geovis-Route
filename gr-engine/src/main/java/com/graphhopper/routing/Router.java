@@ -46,6 +46,7 @@ import com.graphhopper.util.exceptions.PointNotFoundException;
 import com.graphhopper.util.exceptions.PointOutOfBoundsException;
 import com.graphhopper.util.shapes.BBox;
 import com.graphhopper.util.shapes.GHPoint;
+import org.heigit.geovisroute.routing.graphhopper.extensions.EdgeFilterFactory;
 
 import java.util.*;
 
@@ -112,6 +113,10 @@ public class Router {
             Solver solver = createSolver(request);
             solver.checkRequest();
             solver.init();
+            if (edgeFilterFactory != null) {
+                solver.setAdditionalEdgeFilter(edgeFilterFactory.createEdgeFilter(
+                        request.getHints(), request.getProfile(), graph, encodingManager));
+            }
 
             if (ROUND_TRIP.equalsIgnoreCase(request.getAlgorithm())) {
                 if (!(solver instanceof FlexSolver))
@@ -194,13 +199,16 @@ public class Router {
     protected Solver createSolver(GHRequest request) {
         final boolean disableCH = getDisableCH(request.getHints());
         final boolean disableLM = getDisableLM(request.getHints());
+        Solver solver;
         if (chEnabled && !disableCH) {
-            return createCHSolver(request, profilesByName, routerConfig, encodingManager, chGraphs);
+            solver = createCHSolver(request, profilesByName, routerConfig, encodingManager, chGraphs);
         } else if (lmEnabled && !disableLM) {
-            return createLMSolver(request, profilesByName, routerConfig, encodingManager, weightingFactory, graph, locationIndex, landmarks);
+            solver = createLMSolver(request, profilesByName, routerConfig, encodingManager, weightingFactory, graph, locationIndex, landmarks);
         } else {
-            return createFlexSolver(request, profilesByName, routerConfig, encodingManager, weightingFactory, graph, locationIndex);
+            solver = createFlexSolver(request, profilesByName, routerConfig, encodingManager, weightingFactory, graph, locationIndex);
         }
+        solver.setEdgeFilterFactory(edgeFilterFactory);
+        return solver;
     }
 
     protected Solver createCHSolver(GHRequest request, Map<String, Profile> profilesByName, RouterConfig routerConfig,
@@ -378,6 +386,7 @@ public class Router {
         protected final EncodedValueLookup lookup;
         // ORS GH-MOD START: inject additional edgeFilters
         protected EdgeFilterFactory edgeFilterFactory;
+        protected EdgeFilter additionalEdgeFilter;
         // ORS GH-MOD END
 
         public Solver(GHRequest request, Map<String, Profile> profilesByName, RouterConfig routerConfig, EncodedValueLookup lookup) {
@@ -413,6 +422,10 @@ public class Router {
             this.edgeFilterFactory = edgeFilterFactory;
             return this;
         }
+
+        protected void setAdditionalEdgeFilter(EdgeFilter additionalEdgeFilter) {
+            this.additionalEdgeFilter = additionalEdgeFilter;
+        }
         // ORS GH-MOD END
 
         protected Profile getProfile() {
@@ -439,12 +452,19 @@ public class Router {
         protected abstract Weighting createWeighting();
 
         protected EdgeFilter createSnapFilter() {
-            return new DefaultSnapFilter(weighting, lookup.getBooleanEncodedValue(Subnetwork.key(profile.getName())));
+            EdgeFilter defaultFilter =
+                    new DefaultSnapFilter(weighting, lookup.getBooleanEncodedValue(Subnetwork.key(profile.getName())));
+            if (additionalEdgeFilter == null) {
+                return defaultFilter;
+            }
+            return edge -> defaultFilter.accept(edge) && additionalEdgeFilter.accept(edge);
         }
 
         protected DirectedEdgeFilter createDirectedEdgeFilter() {
             BooleanEncodedValue inSubnetworkEnc = lookup.getBooleanEncodedValue(Subnetwork.key(profile.getName()));
-            return (edgeState, reverse) -> !edgeState.get(inSubnetworkEnc) && Double.isFinite(weighting.calcEdgeWeight(edgeState, reverse));
+            return (edgeState, reverse) -> !edgeState.get(inSubnetworkEnc)
+                    && Double.isFinite(weighting.calcEdgeWeight(edgeState, reverse))
+                    && (additionalEdgeFilter == null || additionalEdgeFilter.accept(edgeState));
         }
 
         protected abstract PathCalculator createPathCalculator(QueryGraph queryGraph);
@@ -567,6 +587,7 @@ public class Router {
                     setMaxVisitedNodes(getMaxVisitedNodes(request.getHints())).
                     setTimeoutMillis(getTimeoutMillis(request.getHints())).
                     setHints(request.getHints());
+            algoOpts.setEdgeFilter(additionalEdgeFilter);
 
             // use A* for round trips
             if (ROUND_TRIP.equalsIgnoreCase(request.getAlgorithm())) {

@@ -40,6 +40,12 @@ public class TemporaryUtilShelter {
             flexibleMode = ProfileTools.KEY_FLEX_FULLY;
         //如果有特殊权重，则必须回退到带 Beeline 的 ALT
         ProfileParameters profileParams = searchParams.getProfileParameters();
+        //货车限制依赖请求级 EdgeFilter，不能使用 CH/Core/LM 中固化的边访问结果。
+        if (profileParams != null
+                && (profileType == RoutingProfileType.DRIVING_HGV
+                || profileType == RoutingProfileType.DRIVING_MILITARY)) {
+            flexibleMode = ProfileTools.KEY_FLEX_FULLY;
+        }
         if (profileParams != null && profileParams.hasWeightings())
             flexibleMode = ProfileTools.KEY_FLEX_FULLY;
 
@@ -78,6 +84,7 @@ public class TemporaryUtilShelter {
 
         props.putObject("routing_profile_type", profileType);
         props.putObject("routing_profile_params", profileParams);
+        props.putObject("routing_vehicle_name", vehicleName);
 
         /*
          * EdgeFilterFactory 的参数
