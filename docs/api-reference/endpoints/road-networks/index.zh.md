@@ -1,6 +1,8 @@
 # 路网版本管理（Road Networks）
 
-路网版本管理把自定义 GeoJSON 来源保存为不可变版本，并提供校验、发布、激活和回滚能力。建图时可以通过 `managed_network_id` 引用当前激活版本，不再直接依赖一个会被覆盖的 GeoJSON 文件。
+路网版本管理把自定义路网来源保存为不可变版本，并提供校验、发布、激活和回滚能力。建图时可以通过 `managed_network_id` 引用当前激活版本，不再直接依赖一个会被覆盖的源文件。
+
+服务端创建版本时，`sources[].file` 可以指向 GeoPackage、Shapefile、GeoJSON 或由节点表和边表组成的 CSV。浏览器 multipart 上传端点仍以 GeoJSON 为主要场景。
 
 ::: warning 发布不等于重建图
 发布或激活只切换路网源版本，并返回 `requires_graph_rebuild: true`。GraphHopper 图需要在下一次建图时读取激活版本，完成后才会体现在路由结果中。
@@ -13,6 +15,8 @@
 ```text
 http://localhost:8082/gr/road-network-manager.html
 ```
+
+页面中的「建图数据源」页签可以直接管理 OSM、Shapefile、GeoJSON、GeoPackage 和 CSV，并触发整图重建；接口说明见[建图数据源管理](../build-sources/index.zh.md)。
 
 页面支持新建路网、上传多个 GeoJSON 来源、地图预览、校验、发布、激活、回滚和查看校验问题。
 

@@ -1,11 +1,17 @@
 package org.heigit.geovisroute.routing.graphhopper.extensions;
 
+import com.carrotsearch.hppc.BitSet;
+import com.graphhopper.reader.osm.OSMRestrictionException;
+import com.graphhopper.reader.osm.RestrictionTagParser;
+import com.graphhopper.reader.osm.RestrictionType;
 import com.graphhopper.reader.ReaderWay;
+import com.graphhopper.routing.ev.BooleanEncodedValue;
 import com.graphhopper.routing.ev.DecimalEncodedValue;
 import com.graphhopper.routing.util.EdgeFilter;
 import com.graphhopper.routing.util.EncodingManager;
 import com.graphhopper.routing.util.OSMParsers;
 import com.graphhopper.routing.util.parsers.helpers.OSMValueExtractor;
+import com.graphhopper.routing.util.parsers.RestrictionSetter;
 import com.graphhopper.search.KVStorage.KValue;
 import com.graphhopper.storage.BaseGraph;
 import com.graphhopper.storage.GraphExtension;
@@ -19,17 +25,16 @@ import com.graphhopper.util.Parameters;
 import com.graphhopper.util.PointList;
 import org.heigit.geovisroute.config.profile.CustomRoadNetworkProperties;
 import org.heigit.geovisroute.routing.graphhopper.extensions.storages.HeavyVehicleAttributesGraphStorage;
-import org.json.JSONArray;
-import org.json.JSONObject;
+import org.locationtech.jts.geom.Coordinate;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -38,11 +43,11 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * 自定义路网（GeoJSON）导入器。
+ * 自定义路网导入器，支持 GeoPackage、Shapefile、GeoJSON 和 CSV。
  * <p>
  * 支持两种模式：
  * <ul>
- *   <li>{@code add}：把 GeoJSON 作为新道路注入路网图，与已有路网在最近的节点上连接。</li>
+ *   <li>{@code add}：把外部线状道路注入路网图；显式节点 ID 会保持来源拓扑。</li>
  *   <li>{@code overlay}：按几何匹配已有 OSM 边，只覆盖限高、限宽、限重等属性，不新增边。</li>
  * </ul>
  * 必须在 GraphHopper 的 importOSM() 之后、postImportOSM()/cleanUp()/postProcessing() 之前调用，
@@ -75,28 +80,34 @@ public class CustomRoadNetworkImporter {
     private final BaseGraph graph;
     private final EncodingManager encodingManager;
     private final OSMParsers osmParsers;
+    private final ExternalRoadSourceReader sourceReader = new ExternalRoadSourceReader();
+    private final GraphProcessContext processContext;
     // 动态道路使用超出真实 OSM way id 范围的合成 id，避免与 OSM 数据冲突。
     private long nextWayId = 2_000_000_000L;
 
     public CustomRoadNetworkImporter(BaseGraph graph, EncodingManager encodingManager, OSMParsers osmParsers) {
+        this(graph, encodingManager, osmParsers, null);
+    }
+
+    public CustomRoadNetworkImporter(BaseGraph graph, EncodingManager encodingManager,
+                                     OSMParsers osmParsers, GraphProcessContext processContext) {
         this.graph = graph;
         this.encodingManager = encodingManager;
         this.osmParsers = osmParsers;
+        this.processContext = processContext;
     }
 
     public ImportSummary importRoads(CustomRoadNetworkProperties config) {
         Path file = Path.of(config.getFile());
-        if (!Files.isRegularFile(file)) {
-            throw new IllegalArgumentException("Custom road network file not found: " + file.toAbsolutePath());
+        if ("osm".equalsIgnoreCase(config.getFormat())) {
+            throw new IllegalArgumentException(
+                    "OSM sources must be imported by GraphHopper OSMReader: " + file);
         }
-
-        String content;
         try {
-            content = Files.readString(file);
+            return importFeatures(sourceReader.read(file, config), config, file.toAbsolutePath().toString());
         } catch (IOException e) {
             throw new IllegalStateException("Failed to read custom road network file: " + file.toAbsolutePath(), e);
         }
-        return importGeoJson(content, config, file.toAbsolutePath().toString());
     }
 
     /**
@@ -107,9 +118,14 @@ public class CustomRoadNetworkImporter {
     }
 
     private ImportSummary importGeoJson(String geoJson, CustomRoadNetworkProperties config, String source) {
-        List<RoadFeature> features = readFeatures(geoJson);
+        return importFeatures(sourceReader.readGeoJson(geoJson, config), config, source);
+    }
+
+    private ImportSummary importFeatures(List<RoadFeature> features,
+                                         CustomRoadNetworkProperties config,
+                                         String source) {
         if (features.isEmpty()) {
-            LOGGER.warn("自定义路网中未找到线状几何数据: {}", source);
+            LOGGER.warn("自定义路网中未找到可导入的线状几何数据: {}", source);
             return new ImportSummary(config.getMode(), 0, 0, 0, 0, 0);
         }
 
@@ -124,40 +140,62 @@ public class CustomRoadNetworkImporter {
 
     private ImportSummary addRoads(List<RoadFeature> features, CustomRoadNetworkProperties config, String source) {
         double snapRadius = config.getSnapRadius() == null ? 0d : config.getSnapRadius();
+        double endpointTolerance = config.getEndpointSnapTolerance() == null
+                ? 0d : config.getEndpointSnapTolerance();
+        double intersectionTolerance = config.getIntersectionTolerance() == null
+                ? endpointTolerance : config.getIntersectionTolerance();
         Map<Long, Integer> customNodes = new HashMap<>();
-        LocationIndex locationIndex = snapRadius > 0 ? buildLocationIndex(features, snapRadius) : null;
+        Map<String, Integer> topologyNodes = new HashMap<>();
+        Map<Integer, List<Integer>> incidentEdges = new HashMap<>();
+        Map<Long, List<Integer>> edgesBetweenNodes = new HashMap<>();
+        RoadTopologyNormalizer.NormalizedNetwork network = new RoadTopologyNormalizer().normalize(
+                features, endpointTolerance, intersectionTolerance, config.isSplitIntersections());
+        LocationIndex locationIndex = snapRadius > 0 && graph.getEdges() > 0
+                ? buildLocationIndex(features, snapRadius)
+                : null;
 
         int createdNodes = 0;
         int createdEdges = 0;
         int skippedWays = 0;
         try {
-            for (RoadFeature feature : features) {
-                Map<String, String> tags = mergeTags(config.getTags(), feature.tags);
-                for (List<double[]> line : feature.lines) {
-                    int previousNode = -1;
-                    for (double[] point : line) {
-                        int nodesBefore = graph.getNodes();
-                        int node = resolveNode(point[0], point[1], snapRadius, locationIndex, customNodes);
-                        if (graph.getNodes() > nodesBefore) {
-                            createdNodes++;
-                        }
-                        if (previousNode >= 0 && previousNode != node) {
-                            if (createEdge(previousNode, node, tags)) {
-                                createdEdges++;
-                            } else {
-                                skippedWays++;
-                            }
-                        }
-                        previousNode = node;
-                    }
+            for (RoadTopologyNormalizer.NormalizedEdge edge : network.edges()) {
+                double[] fromCoordinate = network.nodes().get(edge.fromNode());
+                double[] toCoordinate = network.nodes().get(edge.toNode());
+                if (fromCoordinate == null || toCoordinate == null) {
+                    skippedWays++;
+                    continue;
+                }
+
+                int nodesBefore = graph.getNodes();
+                int from = resolveTopologyNode(edge.fromNode(), fromCoordinate[0], fromCoordinate[1],
+                        snapRadius, locationIndex, topologyNodes, customNodes);
+                int to = resolveTopologyNode(edge.toNode(), toCoordinate[0], toCoordinate[1],
+                        snapRadius, locationIndex, topologyNodes, customNodes);
+                createdNodes += graph.getNodes() - nodesBefore;
+                if (from == to) {
+                    skippedWays++;
+                    continue;
+                }
+
+                Map<String, String> tags = mergeTags(config.getTags(), edge.feature().getTags());
+                int createdEdge = createEdge(from, to, tags, edge.geometry());
+                if (createdEdge >= 0) {
+                    createdEdges++;
+                    incidentEdges.computeIfAbsent(from, ignored -> new ArrayList<>()).add(createdEdge);
+                    incidentEdges.computeIfAbsent(to, ignored -> new ArrayList<>()).add(createdEdge);
+                    edgesBetweenNodes.computeIfAbsent(nodePairKey(from, to),
+                            ignored -> new ArrayList<>()).add(createdEdge);
+                } else {
+                    skippedWays++;
                 }
             }
+            applyTurnRestrictions(config, topologyNodes, incidentEdges, edgesBetweenNodes);
         } finally {
             close(locationIndex);
         }
 
         if (createdNodes == 0 && createdEdges == 0) {
-            LOGGER.warn("自定义路网未创建任何节点或边，请检查 GeoJSON 内容和标签: {}", source);
+            LOGGER.warn("自定义路网未创建任何节点或边，请检查来源内容、节点 ID 和道路标签: {}", source);
         } else {
             LOGGER.info("已导入自定义路网 {}: nodes={}, edges={}, skippedSegments={}, snapRadius={}m",
                     source, createdNodes, createdEdges, skippedWays, snapRadius);
@@ -190,18 +228,18 @@ public class CustomRoadNetworkImporter {
         int skippedFeatures = 0;
         try {
             for (RoadFeature feature : features) {
-                double[] restrictionValues = parseRestrictions(feature.tags, overlayTags);
+                double[] restrictionValues = parseRestrictions(feature.getTags(), overlayTags);
                 if (!hasRestriction(restrictionValues)) {
                     skippedFeatures++;
                     LOGGER.warn("自定义路网要素 '{}' 不含任何叠加标签 {}，跳过",
-                            feature.tags.get("name"), overlayTags);
+                            feature.getTags().get("name"), overlayTags);
                     continue;
                 }
                 Set<Integer> edgeIds = findMatchingEdges(feature, tolerance, locationIndex);
                 if (edgeIds.isEmpty()) {
                     skippedFeatures++;
                     LOGGER.warn("自定义路网要素 '{}' 在 {}m 范围内未匹配到任何已有 OSM 边",
-                            feature.tags.get("name"), tolerance);
+                            feature.getTags().get("name"), tolerance);
                     continue;
                 }
                 matchedFeatures++;
@@ -308,7 +346,7 @@ public class CustomRoadNetworkImporter {
 
     private Set<Integer> findMatchingEdges(RoadFeature feature, double tolerance, LocationIndex locationIndex) {
         Set<Integer> result = new LinkedHashSet<>();
-        for (List<double[]> line : feature.lines) {
+        for (List<double[]> line : feature.getLines()) {
             for (int i = 1; i < line.size(); i++) {
                 double[] start = line.get(i - 1);
                 double[] end = line.get(i);
@@ -406,6 +444,27 @@ public class CustomRoadNetworkImporter {
         return node;
     }
 
+    private int resolveTopologyNode(String nodeKey, double lat, double lon, double snapRadius,
+                                    LocationIndex locationIndex, Map<String, Integer> topologyNodes,
+                                    Map<Long, Integer> customNodes) {
+        Integer cached = topologyNodes.get(nodeKey);
+        if (cached != null) {
+            return cached;
+        }
+
+        int snapped = findSnappedNode(lat, lon, snapRadius, locationIndex);
+        int node;
+        if (snapped >= 0) {
+            node = snapped;
+        } else {
+            node = graph.getNodes();
+            graph.getNodeAccess().setNode(node, lat, lon);
+        }
+        topologyNodes.put(nodeKey, node);
+        customNodes.putIfAbsent(coordinateKey(lat, lon), node);
+        return node;
+    }
+
     private int findSnappedNode(double lat, double lon, double snapRadius, LocationIndex locationIndex) {
         if (snapRadius <= 0 || locationIndex == null) {
             return -1;
@@ -444,16 +503,30 @@ public class CustomRoadNetworkImporter {
         return baseDistance <= adjDistance ? base : adj;
     }
 
-    private boolean createEdge(int from, int to, Map<String, String> tags) {
-        double fromLat = graph.getNodeAccess().getLat(from);
-        double fromLon = graph.getNodeAccess().getLon(from);
-        double toLat = graph.getNodeAccess().getLat(to);
-        double toLon = graph.getNodeAccess().getLon(to);
-        double distance = Math.max(0.001, DistanceCalcEarth.DIST_EARTH.calcDist(fromLat, fromLon, toLat, toLon));
+    private int createEdge(int from, int to, Map<String, String> tags, List<double[]> geometry) {
+        List<double[]> effectiveGeometry = new ArrayList<>(geometry == null || geometry.size() < 2
+                ? List.of(
+                new double[]{graph.getNodeAccess().getLat(from), graph.getNodeAccess().getLon(from)},
+                new double[]{graph.getNodeAccess().getLat(to), graph.getNodeAccess().getLon(to)})
+                : geometry);
 
-        PointList pointList = new PointList(2, false);
-        pointList.add(fromLat, fromLon);
-        pointList.add(toLat, toLon);
+        effectiveGeometry.set(0, new double[]{
+                graph.getNodeAccess().getLat(from), graph.getNodeAccess().getLon(from)});
+        effectiveGeometry.set(effectiveGeometry.size() - 1, new double[]{
+                graph.getNodeAccess().getLat(to), graph.getNodeAccess().getLon(to)});
+
+        double distance = 0d;
+        PointList pointList = new PointList(effectiveGeometry.size(), false);
+        for (int i = 0; i < effectiveGeometry.size(); i++) {
+            double[] point = effectiveGeometry.get(i);
+            pointList.add(point[0], point[1]);
+            if (i > 0) {
+                double[] previous = effectiveGeometry.get(i - 1);
+                distance += DistanceCalcEarth.DIST_EARTH.calcDist(
+                        previous[0], previous[1], point[0], point[1]);
+            }
+        }
+        distance = Math.max(0.001, distance);
 
         ReaderWay way = new ReaderWay(nextWayId--);
         tags.forEach(way::setTag);
@@ -461,18 +534,162 @@ public class CustomRoadNetworkImporter {
         way.setTag("edge_distance", distance);
         way.setTag("point_list", pointList);
 
+        Coordinate[] coordinates = coordinates(effectiveGeometry);
+        if (processContext != null) {
+            processContext.processWay(way, coordinates, Collections.emptyMap(), coordinates);
+        }
         if (!osmParsers.acceptWay(way)) {
             LOGGER.debug("自定义路段未被任何 encoder 接受，tags={}", tags);
-            return false;
+            return -1;
         }
 
         EdgeIteratorState edge = graph.edge(from, to).setDistance(distance);
         osmParsers.handleWayTags(edge.getEdge(), graph.getEdgeAccess(), way, osmParsers.createRelationFlags());
+        if (pointList.size() > 2) {
+            edge.setWayGeometry(pointList.shallowCopy(1, pointList.size() - 1, false));
+        }
+        if (processContext != null) {
+            processContext.processEdge(way, edge, coordinates);
+        }
         String name = tags.get("name");
         if (name != null && !name.isBlank()) {
             edge.setKeyValues(Map.of(Parameters.Details.STREET_NAME, new KValue(name)));
         }
-        return true;
+        return edge.getEdge();
+    }
+
+    private Coordinate[] coordinates(List<double[]> geometry) {
+        Coordinate[] coordinates = new Coordinate[geometry.size()];
+        for (int i = 0; i < geometry.size(); i++) {
+            double[] point = geometry.get(i);
+            coordinates[i] = new Coordinate(point[1], point[0]);
+        }
+        return coordinates;
+    }
+
+    private void applyTurnRestrictions(CustomRoadNetworkProperties config,
+                                       Map<String, Integer> topologyNodes,
+                                       Map<Integer, List<Integer>> incidentEdges,
+                                       Map<Long, List<Integer>> edgesBetweenNodes) {
+        if (config.getTurnRestrictionsFile() == null || config.getTurnRestrictionsFile().isBlank()) {
+            return;
+        }
+        if (graph.getTurnCostStorage() == null || osmParsers.getRestrictionTagParsers().isEmpty()) {
+            LOGGER.warn("当前图未启用转向成本，忽略转向限制文件: {}", config.getTurnRestrictionsFile());
+            return;
+        }
+
+        Path mainFile = Path.of(config.getFile()).toAbsolutePath();
+        Path restrictionFile = Path.of(config.getTurnRestrictionsFile());
+        if (!restrictionFile.isAbsolute()) {
+            restrictionFile = mainFile.getParent().resolve(restrictionFile).normalize();
+        }
+
+        List<TurnRestrictionSpec> specs;
+        try {
+            specs = sourceReader.readTurnRestrictions(restrictionFile, config);
+        } catch (IOException e) {
+            throw new IllegalStateException("Failed to read turn restrictions: " + restrictionFile, e);
+        }
+        if (specs.isEmpty()) {
+            return;
+        }
+
+        List<RestrictionTagParser> parsers = osmParsers.getRestrictionTagParsers();
+        List<BooleanEncodedValue> encodedValues = parsers.stream()
+                .map(RestrictionTagParser::getTurnRestrictionEnc)
+                .toList();
+        Map<RestrictionKey, BitSet> restrictions = new LinkedHashMap<>();
+        for (TurnRestrictionSpec spec : specs) {
+            Integer fromNode = resolveRestrictionNode(spec.fromNodeId(), topologyNodes);
+            Integer viaNode = resolveRestrictionNode(spec.viaNodeId(), topologyNodes);
+            Integer toNode = resolveRestrictionNode(spec.toNodeId(), topologyNodes);
+            if (fromNode == null || viaNode == null || toNode == null) {
+                LOGGER.warn("转向限制引用了未知节点，跳过: {} -> {} -> {}",
+                        spec.fromNodeId(), spec.viaNodeId(), spec.toNodeId());
+                continue;
+            }
+            List<Integer> fromEdges = edgesBetweenNodes.getOrDefault(
+                    nodePairKey(fromNode, viaNode), List.of());
+            List<Integer> toEdges = edgesBetweenNodes.getOrDefault(
+                    nodePairKey(viaNode, toNode), List.of());
+            if (fromEdges.isEmpty() || toEdges.isEmpty()) {
+                LOGGER.warn("转向限制未找到对应道路边，跳过: {} -> {} -> {}",
+                        spec.fromNodeId(), spec.viaNodeId(), spec.toNodeId());
+                continue;
+            }
+
+            Map<String, Object> tags = new LinkedHashMap<>();
+            tags.putAll(spec.tags());
+            for (int parserIndex = 0; parserIndex < parsers.size(); parserIndex++) {
+                RestrictionTagParser.Result result;
+                try {
+                    result = parsers.get(parserIndex).parseRestrictionTags(tags);
+                } catch (OSMRestrictionException e) {
+                    LOGGER.warn("无法解析转向限制 {} -> {} -> {}: {}",
+                            spec.fromNodeId(), spec.viaNodeId(), spec.toNodeId(), e.getMessage());
+                    continue;
+                }
+                if (result == null) {
+                    continue;
+                }
+                if (result.getRestrictionType() == RestrictionType.NO) {
+                    for (int fromEdge : fromEdges) {
+                        for (int toEdge : toEdges) {
+                            addRestriction(restrictions, parserIndex, parsers.size(),
+                                    fromEdge, viaNode, toEdge);
+                        }
+                    }
+                } else if (result.getRestrictionType() == RestrictionType.ONLY) {
+                    Set<Integer> allowedEdges = new HashSet<>(toEdges);
+                    for (int fromEdge : fromEdges) {
+                        for (int candidate : incidentEdges.getOrDefault(viaNode, List.of())) {
+                            if (candidate == fromEdge || allowedEdges.contains(candidate)) {
+                                continue;
+                            }
+                            addRestriction(restrictions, parserIndex, parsers.size(),
+                                    fromEdge, viaNode, candidate);
+                        }
+                    }
+                }
+            }
+        }
+        if (restrictions.isEmpty()) {
+            LOGGER.info("转向限制文件未生成可应用的限制: {}", restrictionFile);
+            return;
+        }
+
+        List<RestrictionSetter.Restriction> setters = new ArrayList<>(restrictions.size());
+        List<BitSet> encodedBits = new ArrayList<>(restrictions.size());
+        restrictions.forEach((key, bits) -> {
+            setters.add(RestrictionSetter.createViaNodeRestriction(
+                    key.fromEdge(), key.viaNode(), key.toEdge()));
+            encodedBits.add(bits);
+        });
+        try {
+            new RestrictionSetter(graph, encodedValues).setRestrictions(setters, encodedBits);
+            LOGGER.info("已应用外部路网转向限制 {} 条: {}", restrictions.size(), restrictionFile);
+        } catch (RuntimeException e) {
+            LOGGER.warn("应用转向限制失败，已跳过文件 {}: {}", restrictionFile, e.getMessage());
+        }
+    }
+
+    private Integer resolveRestrictionNode(String nodeId, Map<String, Integer> topologyNodes) {
+        Integer node = topologyNodes.get("id:" + nodeId);
+        return node == null ? topologyNodes.get(nodeId) : node;
+    }
+
+    private void addRestriction(Map<RestrictionKey, BitSet> restrictions, int parserIndex,
+                                int parserCount, int fromEdge, int viaNode, int toEdge) {
+        RestrictionKey key = new RestrictionKey(fromEdge, viaNode, toEdge);
+        BitSet bits = restrictions.computeIfAbsent(key, ignored -> new BitSet(parserCount));
+        bits.set(parserIndex);
+    }
+
+    private long nodePairKey(int first, int second) {
+        int minimum = Math.min(first, second);
+        int maximum = Math.max(first, second);
+        return ((long) minimum << 32) | (maximum & 0xFFFFFFFFL);
     }
 
     private Map<String, String> mergeTags(Map<String, String> defaultTags, Map<String, String> featureTags) {
@@ -514,7 +731,7 @@ public class CustomRoadNetworkImporter {
         double minLon = Double.MAX_VALUE;
         double maxLon = -Double.MAX_VALUE;
         for (RoadFeature feature : features) {
-            for (List<double[]> line : feature.lines) {
+            for (List<double[]> line : feature.getLines()) {
                 for (double[] point : line) {
                     minLat = Math.min(minLat, point[0]);
                     maxLat = Math.max(maxLat, point[0]);
@@ -541,112 +758,12 @@ public class CustomRoadNetworkImporter {
         return (latKey << 32) | (lonKey & 0xFFFFFFFFL);
     }
 
-    private List<RoadFeature> readFeatures(String geoJson) {
-        JSONObject root = new JSONObject(geoJson);
-        List<RoadFeature> features = new ArrayList<>();
-        String type = root.optString("type");
-        if ("FeatureCollection".equals(type)) {
-            JSONArray array = root.optJSONArray("features");
-            if (array != null) {
-                for (int i = 0; i < array.length(); i++) {
-                    addFeature(array.optJSONObject(i), features);
-                }
-            }
-        } else if ("Feature".equals(type)) {
-            addFeature(root, features);
-        } else {
-            addGeometry(root, Collections.emptyMap(), features);
-        }
-        return features;
-    }
-
-    private void addFeature(JSONObject feature, List<RoadFeature> features) {
-        if (feature == null) {
-            return;
-        }
-        JSONObject geometry = feature.optJSONObject("geometry");
-        if (geometry == null) {
-            return;
-        }
-        addGeometry(geometry, properties(feature.optJSONObject("properties")), features);
-    }
-
-    private void addGeometry(JSONObject geometry, Map<String, String> tags, List<RoadFeature> features) {
-        String type = geometry.optString("type");
-        if ("LineString".equals(type)) {
-            List<double[]> line = readLine(geometry.optJSONArray("coordinates"));
-            if (line.size() > 1) {
-                RoadFeature feature = new RoadFeature(tags);
-                feature.lines.add(line);
-                features.add(feature);
-            }
-        } else if ("MultiLineString".equals(type)) {
-            JSONArray lines = geometry.optJSONArray("coordinates");
-            RoadFeature feature = new RoadFeature(tags);
-            if (lines != null) {
-                for (int i = 0; i < lines.length(); i++) {
-                    List<double[]> line = readLine(lines.optJSONArray(i));
-                    if (line.size() > 1) {
-                        feature.lines.add(line);
-                    }
-                }
-            }
-            if (!feature.lines.isEmpty()) {
-                features.add(feature);
-            }
-        } else if ("GeometryCollection".equals(type)) {
-            JSONArray geometries = geometry.optJSONArray("geometries");
-            if (geometries != null) {
-                for (int i = 0; i < geometries.length(); i++) {
-                    addGeometry(geometries.optJSONObject(i), tags, features);
-                }
-            }
-        } else {
-            LOGGER.warn("不支持的 GeoJSON 几何类型: {}", type);
-        }
-    }
-
-    private List<double[]> readLine(JSONArray coordinates) {
-        List<double[]> line = new ArrayList<>();
-        if (coordinates == null) {
-            return line;
-        }
-        for (int i = 0; i < coordinates.length(); i++) {
-            JSONArray position = coordinates.optJSONArray(i);
-            if (position == null || position.length() < 2) {
-                continue;
-            }
-            line.add(new double[]{position.getDouble(1), position.getDouble(0)});
-        }
-        return line;
-    }
-
-    private Map<String, String> properties(JSONObject properties) {
-        Map<String, String> tags = new LinkedHashMap<>();
-        if (properties == null) {
-            return tags;
-        }
-        for (String key : properties.keySet()) {
-            Object value = properties.opt(key);
-            if (value instanceof String || value instanceof Number || value instanceof Boolean) {
-                tags.put(key, String.valueOf(value));
-            }
-        }
-        return tags;
-    }
-
-    private static final class RoadFeature {
-        private final Map<String, String> tags;
-        private final List<List<double[]>> lines = new ArrayList<>();
-
-        private RoadFeature(Map<String, String> tags) {
-            this.tags = tags;
-        }
-    }
-
     /**
      * 单次自定义路网导入的统计结果。
      */
+    private record RestrictionKey(int fromEdge, int viaNode, int toEdge) {
+    }
+
     public static final class ImportSummary {
         private final String mode;
         private final int nodesAdded;

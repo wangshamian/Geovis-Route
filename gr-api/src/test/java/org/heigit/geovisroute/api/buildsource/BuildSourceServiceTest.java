@@ -1,0 +1,230 @@
+package org.heigit.geovisroute.api.buildsource;
+
+import org.heigit.geovisroute.common.EncoderNameEnum;
+import org.heigit.geovisroute.config.EngineProperties;
+import org.heigit.geovisroute.config.profile.CustomRoadSourceProperties;
+import org.heigit.geovisroute.config.profile.ProfileProperties;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.mock.web.MockMultipartFile;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+class BuildSourceServiceTest {
+
+    @Test
+    void shouldSaveValidateAndApplyMultipleOsmAndVectorSources(@TempDir Path tempDir) throws Exception {
+        Path osm = tempDir.resolve("region.osm.pbf");
+        Path secondOsm = tempDir.resolve("district.osm.pbf");
+        Path geopackage = tempDir.resolve("roads.gpkg");
+        Files.write(osm, new byte[]{1, 2, 3});
+        Files.write(secondOsm, new byte[]{7, 8, 9});
+        Files.write(geopackage, new byte[]{4, 5, 6});
+
+        EngineProperties engineProperties = engineProperties();
+        engineProperties.getProfileDefault().getBuild().setSourceFile(osm);
+        BuildSourceService service = new BuildSourceService(
+                engineProperties, null, tempDir.resolve("build-sources").toString());
+        service.initialize();
+
+        BuildSourcePlan plan = new BuildSourcePlan();
+        plan.setProfiles(List.of("driving-car"));
+        plan.setSources(List.of(
+                source("osm-source", "osm", osm, null, null),
+                source("osm-source-2", "osm", secondOsm, null, null),
+                source("gpkg-source", "geopackage", geopackage, null, null)));
+
+        BuildSourcePlan saved = service.savePlan(plan);
+
+        assertThat(saved.getUpdatedAt()).isNotBlank();
+        assertThat(service.validate(saved).isValid()).isTrue();
+        assertThat(tempDir.resolve("build-sources/plan.json")).exists();
+
+        service.applySavedPlanAtStartup();
+        ProfileProperties profile = engineProperties.getProfiles().get("driving-car");
+        assertThat(profile.getBuild().getSourceFile()).isNull();
+        assertThat(engineProperties.getProfileDefault().getBuild().getSourceFile()).isNull();
+        assertThat(profile.getBuild().getCustomRoads()).isNotNull();
+        assertThat(profile.getBuild().getCustomRoads().getSources())
+                .extracting(CustomRoadSourceProperties::getFormat)
+                .containsExactly("osm", "osm", "geopackage");
+        CustomRoadSourceProperties vector =
+                profile.getBuild().getCustomRoads().getSources().get(2);
+        assertThat(vector.getFormat()).isEqualTo("geopackage");
+        assertThat(vector.getFile()).isEqualTo(geopackage.toAbsolutePath().toString());
+    }
+
+    @Test
+    void shouldRejectMissingSourceAndSupportCsvSidecars(@TempDir Path tempDir) throws Exception {
+        Path csv = tempDir.resolve("edges.csv");
+        Path nodes = tempDir.resolve("nodes.csv");
+        Path restrictions = tempDir.resolve("turn-restrictions.csv");
+        Files.writeString(csv, "from_node_id,to_node_id,wkt\nA,B,\"LINESTRING (120.1 23.1, 120.2 23.2)\"\n");
+        Files.writeString(nodes, "node_id,lon,lat\nA,120.1,23.1\nB,120.2,23.2\n");
+        Files.writeString(restrictions, "from_node_id,via_node_id,to_node_id,restriction\n");
+
+        EngineProperties engineProperties = engineProperties();
+        BuildSourceService service = new BuildSourceService(
+                engineProperties, null, tempDir.resolve("build-sources").toString());
+        service.initialize();
+
+        BuildSourcePlan valid = new BuildSourcePlan();
+        valid.setProfiles(List.of("driving-car"));
+        BuildDataSourceProperties csvSource = source("csv-source", "csv", csv, nodes, restrictions);
+        valid.setSources(List.of(csvSource));
+        assertThat(service.validate(valid).isValid()).isTrue();
+
+        csvSource.setFile(tempDir.resolve("missing.csv").toString());
+        assertThat(service.validate(valid).isValid()).isFalse();
+        assertThatThrownBy(() -> service.savePlan(valid))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("文件不存在");
+    }
+
+    @Test
+    void shouldStoreDraggedUploadInManagedDirectory(@TempDir Path tempDir) {
+        BuildSourceService service = new BuildSourceService(
+                engineProperties(), null, tempDir.resolve("build-sources").toString());
+        service.initialize();
+
+        MockMultipartFile upload = new MockMultipartFile(
+                "files", "dragged-roads.gpkg", "application/octet-stream", new byte[]{1, 2, 3});
+        BuildSourceService.BuildUploadResult result =
+                service.storeUpload("data", List.of(upload));
+
+        assertThat(result.format()).isEqualTo("geopackage");
+        assertThat(result.primaryFile()).contains("build-sources");
+        assertThat(Path.of(result.primaryFile())).exists();
+        assertThat(result.files()).hasSize(1);
+    }
+
+    @Test
+    void shouldExposeAndDynamicallyEnableAllConfiguredProfiles(@TempDir Path tempDir) throws Exception {
+        Path geopackage = tempDir.resolve("roads.gpkg");
+        Path gtfs = tempDir.resolve("transit.zip");
+        Files.write(geopackage, new byte[]{1, 2, 3});
+        Files.write(gtfs, new byte[]{4, 5, 6});
+        EngineProperties engineProperties = engineProperties();
+        ProfileProperties publicTransport = profileProperties();
+        publicTransport.setEncoderName(EncoderNameEnum.PUBLIC_TRANSPORT);
+        publicTransport.getBuild().setGtfsFile(gtfs);
+        engineProperties.getProfiles().put("public-transport", publicTransport);
+        BuildSourceService service = new BuildSourceService(
+                engineProperties, null, tempDir.resolve("build-sources").toString());
+        service.initialize();
+
+        List<String> expectedProfiles = List.of(
+                "driving-car", "driving-hgv", "driving-military",
+                "cycling-regular", "cycling-mountain", "cycling-road", "cycling-electric",
+                "foot-walking", "foot-hiking", "wheelchair", "public-transport");
+        assertThat(service.getAvailableProfiles()).containsExactlyElementsOf(expectedProfiles);
+
+        BuildSourcePlan plan = new BuildSourcePlan();
+        plan.setProfiles(expectedProfiles);
+        plan.setSources(List.of(source("gpkg", "geopackage", geopackage, null, null)));
+        BuildSourcePlan saved = service.savePlan(plan);
+
+        assertThat(service.validate(saved).isValid()).isTrue();
+        service.applySavedPlanAtStartup();
+        assertThat(engineProperties.getProfiles()).containsKeys(
+                "cycling-regular", "cycling-mountain", "cycling-road", "cycling-electric",
+                "foot-walking", "foot-hiking", "wheelchair", "public-transport");
+        assertThat(engineProperties.getProfiles().get("cycling-regular").getEncoderName().encoderName)
+                .isEqualTo("cycling-regular");
+    }
+
+    @Test
+    void shouldDisableProfilesThatAreNoLongerSelected(@TempDir Path tempDir) throws Exception {
+        Path geopackage = tempDir.resolve("roads.gpkg");
+        Files.write(geopackage, new byte[]{1, 2, 3});
+        EngineProperties engineProperties = engineProperties();
+        ProfileProperties publicTransport = profileProperties();
+        publicTransport.setEncoderName(EncoderNameEnum.PUBLIC_TRANSPORT);
+        engineProperties.getProfiles().put("public-transport", publicTransport);
+
+        BuildSourceService service = new BuildSourceService(
+                engineProperties, null, tempDir.resolve("build-sources").toString());
+        service.initialize();
+        BuildSourcePlan plan = new BuildSourcePlan();
+        plan.setProfiles(List.of("driving-car"));
+        plan.setSources(List.of(source("gpkg", "geopackage", geopackage, null, null)));
+
+        service.savePlan(plan);
+        service.applySavedPlanAtStartup();
+
+        assertThat(engineProperties.getInitializedActiveProfiles())
+                .containsOnlyKeys("driving-car");
+    }
+
+    @Test
+    void shouldInferOsmFormatFromPbfExtension(@TempDir Path tempDir) throws Exception {
+        Path pbf = tempDir.resolve("suzhou.osm.pbf");
+        Files.write(pbf, new byte[]{1, 2, 3});
+        BuildSourceService service = new BuildSourceService(
+                engineProperties(), null, tempDir.resolve("build-sources").toString());
+        service.initialize();
+        BuildSourcePlan plan = new BuildSourcePlan();
+        plan.setProfiles(List.of("driving-car"));
+        plan.setSources(List.of(source("osm", "geojson", pbf, null, null)));
+
+        BuildSourcePlan saved = service.savePlan(plan);
+
+        assertThat(saved.getSources().get(0).getFormat()).isEqualTo("osm");
+    }
+
+    @Test
+    void shouldRejectPublicTransportWithoutGtfs(@TempDir Path tempDir) throws Exception {
+        Path geopackage = tempDir.resolve("roads.gpkg");
+        Files.write(geopackage, new byte[]{1, 2, 3});
+        BuildSourceService service = new BuildSourceService(
+                engineProperties(), null, tempDir.resolve("build-sources").toString());
+        service.initialize();
+        BuildSourcePlan plan = new BuildSourcePlan();
+        plan.setProfiles(List.of("public-transport"));
+        plan.setSources(List.of(source("gpkg", "geopackage", geopackage, null, null)));
+
+        BuildSourceValidation validation = service.validate(plan);
+
+        assertThat(validation.isValid()).isFalse();
+        assertThat(validation.getErrors())
+                .extracting(BuildSourceValidation.Issue::message)
+                .anyMatch(message -> message.contains("GTFS"));
+    }
+
+    private EngineProperties engineProperties() {
+        EngineProperties properties = new EngineProperties();
+        profileProperties().setEnabled(true);
+        ProfileProperties defaultProfile = properties.getProfileDefault();
+        defaultProfile.setEnabled(false);
+        properties.getProfiles().put("driving-car", profileProperties());
+        properties.getProfiles().get("driving-car").setEnabled(true);
+        return properties;
+    }
+
+    private ProfileProperties profileProperties() {
+        ProfileProperties profile = new ProfileProperties();
+        profile.setEnabled(true);
+        return profile;
+    }
+
+    private BuildDataSourceProperties source(String id, String format, Path file,
+                                             Path nodes, Path restrictions) {
+        BuildDataSourceProperties source = new BuildDataSourceProperties();
+        source.setId(id);
+        source.setName(id);
+        source.setFormat(format);
+        source.setFile(file.toString());
+        if (nodes != null) {
+            source.setNodesFile(nodes.toString());
+        }
+        if (restrictions != null) {
+            source.setTurnRestrictionsFile(restrictions.toString());
+        }
+        return source;
+    }
+}

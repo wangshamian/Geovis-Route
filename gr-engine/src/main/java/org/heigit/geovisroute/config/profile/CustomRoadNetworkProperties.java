@@ -10,18 +10,70 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 自定义路网（GeoJSON）配置。
+ * 自定义路网配置。
  */
 @Getter
 @Setter
 public class CustomRoadNetworkProperties {
     /**
-     * GeoJSON 文件路径，支持 FeatureCollection、Feature、LineString、MultiLineString。
+     * 路网文件路径。支持 OSM、GeoPackage、Shapefile、GeoJSON 和 CSV。
      */
     @JsonProperty("file")
     private String file;
     /**
-     * 建图阶段按顺序处理的多个自定义路网输入源。每个来源可独立选择 add 或 overlay。
+     * 显式覆盖文件格式推断。可选值：osm、geopackage、shapefile、geojson、csv。
+     */
+    @JsonProperty("format")
+    private String format;
+    /**
+     * GeoPackage 图层名，或 Shapefile 的要素类型名；为空时使用第一个图层。
+     */
+    @JsonProperty("layer")
+    private String layer;
+    /**
+     * CSV 节点文件。节点文件至少包含 node_id、lon、lat 三列。
+     */
+    @JsonProperty("nodes_file")
+    private String nodesFile;
+    /**
+     * CSV 分隔符，默认为逗号。
+     */
+    @JsonProperty("delimiter")
+    private String delimiter = ",";
+    /**
+     * CSV 字符集，默认为 UTF-8。
+     */
+    @JsonProperty("charset")
+    private String charset = "UTF-8";
+    @JsonProperty("from_node_column")
+    private String fromNodeColumn;
+    @JsonProperty("to_node_column")
+    private String toNodeColumn;
+    @JsonProperty("geometry_column")
+    private String geometryColumn;
+    @JsonProperty("node_id_column")
+    private String nodeIdColumn;
+    @JsonProperty("longitude_column")
+    private String longitudeColumn;
+    @JsonProperty("latitude_column")
+    private String latitudeColumn;
+    @JsonProperty("road_class_column")
+    private String roadClassColumn;
+    @JsonProperty("speed_column")
+    private String speedColumn;
+    @JsonProperty("direction_column")
+    private String directionColumn;
+    @JsonProperty("access_column")
+    private String accessColumn;
+    @JsonProperty("name_column")
+    private String nameColumn;
+    /**
+     * 原始属性名到 OSM 标签名的映射，例如 road_type -> highway。
+     */
+    @JsonProperty("property_mapping")
+    private Map<String, String> propertyMapping = new LinkedHashMap<>();
+    /**
+     * 建图阶段按顺序处理的多个路网输入源。OSM 使用原生解析器，其他来源可独立选择 add 或 overlay。
      */
     @JsonProperty("sources")
     private List<CustomRoadSourceProperties> sources = new ArrayList<>();
@@ -45,6 +97,26 @@ public class CustomRoadNetworkProperties {
      */
     @JsonProperty("snap_radius")
     private Double snapRadius = 25.0;
+    /**
+     * 外部来源端点之间的聚类容差（米）。
+     */
+    @JsonProperty("endpoint_snap_tolerance")
+    private Double endpointSnapTolerance = 1.0;
+    /**
+     * 交叉点聚类容差（米）。
+     */
+    @JsonProperty("intersection_tolerance")
+    private Double intersectionTolerance = 1.0;
+    /**
+     * 是否自动在来源内部交叉点处切分道路并建立路口。
+     */
+    @JsonProperty("split_intersections")
+    private boolean splitIntersections = true;
+    /**
+     * 可选转向限制 CSV。
+     */
+    @JsonProperty("turn_restrictions_file")
+    private String turnRestrictionsFile;
     /**
      * overlay 模式下，GeoJSON 线与已有 OSM 边的最大匹配距离（米）。
      */

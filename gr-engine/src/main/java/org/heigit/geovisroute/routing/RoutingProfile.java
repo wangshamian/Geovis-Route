@@ -59,7 +59,9 @@ public class RoutingProfile {
     private String astarApproximation;
     private Double astarEpsilon;
 
-    public RoutingProfile(String profileName, ProfileProperties profile, EngineProperties engine, String graphVersion, RoutingProfileLoadContext loadCntx) throws Exception {
+    public RoutingProfile(String profileName, ProfileProperties profile, EngineProperties engine,
+                          String graphVersion, RoutingProfileLoadContext loadCntx,
+                          boolean forceRebuild) throws Exception {
 
         this.profileName = profileName;
         this.profileProperties = profile;
@@ -67,7 +69,7 @@ public class RoutingProfile {
         this.graphVersion = graphVersion;
 
         mRoutePrefs = profile.getProfilesTypes();
-        mGraphHopper = initGraphHopper(loadCntx);
+        mGraphHopper = initGraphHopper(loadCntx, forceRebuild);
         ExecutionProperties execution = profile.getService().getExecution();
 
         if (execution.getMethods().getAstar().getApproximation() != null)
@@ -77,9 +79,12 @@ public class RoutingProfile {
     }
 
 
-    public GRGraphHopper initGraphHopper(RoutingProfileLoadContext loadCntx) throws Exception {
+    public GRGraphHopper initGraphHopper(RoutingProfileLoadContext loadCntx,
+                                         boolean forceRebuild) throws Exception {
         GRGraphManager orsGraphManager = GRGraphManager.initializeGraphManagement(graphVersion, engineProperties, profileProperties);
-        profileProperties = orsGraphManager.loadProfilePropertiesFromActiveGraph(orsGraphManager, profileProperties);
+        if (!forceRebuild) {
+            profileProperties = orsGraphManager.loadProfilePropertiesFromActiveGraph(orsGraphManager, profileProperties);
+        }
 
         GRGraphHopperConfig args = GRGraphHopperConfig.createGHSettings(profileProperties, engineProperties, orsGraphManager.getActiveGraphDirAbsPath());
 
@@ -105,6 +110,11 @@ public class RoutingProfile {
         gh.setPathProcessorFactory(pathProcessorFactory);
 
         gh.init(args);
+        if (forceRebuild) {
+            LOGGER.info("[%d] 强制重新导入 Profile '%s'，清理旧图目录: %s".formatted(
+                    profileId, profileProperties.getProfileName(), gh.getGraphHopperLocation()));
+            gh.clean();
+        }
 
         // MARQ24：确保在多个车辆 profile 中只使用一个 ElevationProvider 实例
         // 这样高程数据的缓存就可以在不同车辆之间复用。[loadCntx 是一个单一

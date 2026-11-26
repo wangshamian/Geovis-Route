@@ -25,6 +25,7 @@ import jakarta.servlet.ServletContextListener;
 import lombok.AllArgsConstructor;
 import org.apache.juli.logging.LogFactory;
 import org.apache.log4j.Logger;
+import org.heigit.geovisroute.api.buildsource.BuildSourceService;
 import org.heigit.geovisroute.api.services.GraphService;
 import org.heigit.geovisroute.util.AppInfo;
 import org.heigit.geovisroute.config.EngineProperties;
@@ -46,6 +47,7 @@ public class GRInitContextListener implements ServletContextListener {
     private static final Logger LOGGER = Logger.getLogger(GRInitContextListener.class);
     private final EngineProperties engineProperties;
     private final GraphService graphService;
+    private final BuildSourceService buildSourceService;
 
     @Override
     public void contextInitialized(ServletContextEvent contextEvent) {
@@ -53,6 +55,11 @@ public class GRInitContextListener implements ServletContextListener {
         if (!StringUtility.isNullOrEmpty(outputTarget)) {
             copyDefaultConfigurationToFile(outputTarget);
             return;
+        }
+        try {
+            buildSourceService.applySavedPlanAtStartup();
+        } catch (Exception e) {
+            LOGGER.warn("应用建图数据源计划失败，将使用服务原始配置: " + e.getMessage());
         }
         new Thread(() -> {
             try {

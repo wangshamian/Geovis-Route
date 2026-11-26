@@ -29,18 +29,26 @@ public class RoutingProfileLoader implements Callable<RoutingProfile> {
     private final ProfileProperties profile;
     private final RoutingProfileLoadContext loadContext;
     private final String graphVersion;
+    private final boolean forceRebuild;
 
     public RoutingProfileLoader(String name, ProfileProperties profile, EngineProperties engineConfig, String graphVersion, RoutingProfileLoadContext loadContext) {
+        this(name, profile, engineConfig, graphVersion, loadContext, false);
+    }
+
+    public RoutingProfileLoader(String name, ProfileProperties profile, EngineProperties engineConfig,
+                                String graphVersion, RoutingProfileLoadContext loadContext,
+                                boolean forceRebuild) {
         this.name = name;
         this.graphVersion = graphVersion;
         this.profile = profile;
         this.engineConfig = engineConfig;
         this.loadContext = loadContext;
+        this.forceRebuild = forceRebuild;
     }
 
     @Override
     public RoutingProfile call() throws Exception {
         Thread.currentThread().setName("ORS-pl-" + name);
-        return new RoutingProfile(name, profile, engineConfig, graphVersion, loadContext);
+        return new RoutingProfile(name, profile, engineConfig, graphVersion, loadContext, forceRebuild);
     }
 }

@@ -41,3 +41,4 @@ gatling-results/**
 *.osm.pbf
 
 data
+/build-sources/

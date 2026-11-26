@@ -24,6 +24,7 @@ import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -256,6 +257,7 @@ public class RoadNetworkStore {
             if (source.getTags() != null) {
                 config.setTags(new java.util.LinkedHashMap<>(source.getTags()));
             }
+            applyReaderOptions(config, source.getReaderOptions());
             result.add(config);
         }
         return result;
@@ -297,7 +299,151 @@ public class RoadNetworkStore {
         source.setTags(requestedSource.getTags() == null
                 ? null
                 : new java.util.LinkedHashMap<>(requestedSource.getTags()));
+        source.setReaderOptions(readerOptions(requestedSource));
+        copyAuxiliarySources(requestedSource, sourceFile, temporaryDirectory, index, source);
         return source;
+    }
+
+    private void copyAuxiliarySources(CustomRoadSourceProperties requestedSource, Path sourceFile,
+                                      Path temporaryDirectory, int index,
+                                      RoadNetworkVersion.Source storedSource) throws IOException {
+        String suffix = extension(sourceFile.getFileName().toString());
+        if (".shp".equals(suffix)) {
+            for (String sidecar : List.of(".dbf", ".shx", ".prj", ".cpg", ".qix", ".sbn", ".sbx")) {
+                Path sourceSidecar = Path.of(replaceExtension(sourceFile.toString(), sidecar));
+                if (Files.isRegularFile(sourceSidecar)) {
+                    Path target = temporaryDirectory.resolve("sources")
+                            .resolve(String.format(Locale.ROOT, "%03d", index) + sidecar);
+                    Files.copy(sourceSidecar, target, StandardCopyOption.REPLACE_EXISTING);
+                }
+            }
+        }
+
+        Map<String, Object> options = storedSource.getReaderOptions();
+        if (options == null) {
+            options = new java.util.LinkedHashMap<>();
+            storedSource.setReaderOptions(options);
+        }
+        if (requestedSource.getNodesFile() != null && !requestedSource.getNodesFile().isBlank()) {
+            Path nodesFile = Path.of(requestedSource.getNodesFile());
+            if (!nodesFile.isAbsolute()) {
+                nodesFile = sourceFile.getParent().resolve(nodesFile).normalize();
+            }
+            if (!Files.isRegularFile(nodesFile)) {
+                throw new IllegalArgumentException("CSV 节点文件不存在: " + nodesFile);
+            }
+            String nodesSuffix = extension(nodesFile.getFileName().toString());
+            String storedName = String.format(Locale.ROOT, "%03d-nodes", index) + nodesSuffix;
+            Path target = temporaryDirectory.resolve("sources").resolve(storedName);
+            Files.copy(nodesFile, target, StandardCopyOption.REPLACE_EXISTING);
+            options.put("nodes_file", storedName);
+        }
+
+        if (requestedSource.getTurnRestrictionsFile() != null
+                && !requestedSource.getTurnRestrictionsFile().isBlank()) {
+            Path restrictionsFile = Path.of(requestedSource.getTurnRestrictionsFile());
+            if (!restrictionsFile.isAbsolute()) {
+                restrictionsFile = sourceFile.getParent().resolve(restrictionsFile).normalize();
+            }
+            if (!Files.isRegularFile(restrictionsFile)) {
+                throw new IllegalArgumentException("转向限制文件不存在: " + restrictionsFile);
+            }
+            String restrictionsSuffix = extension(restrictionsFile.getFileName().toString());
+            String storedName = String.format(Locale.ROOT, "%03d-turn-restrictions", index)
+                    + restrictionsSuffix;
+            Path target = temporaryDirectory.resolve("sources").resolve(storedName);
+            Files.copy(restrictionsFile, target, StandardCopyOption.REPLACE_EXISTING);
+            options.put("turn_restrictions_file", storedName);
+        }
+    }
+
+    private String replaceExtension(String fileName, String extension) {
+        int dot = fileName.lastIndexOf('.');
+        return (dot < 0 ? fileName : fileName.substring(0, dot)) + extension;
+    }
+
+    private Map<String, Object> readerOptions(CustomRoadSourceProperties source) {
+        Map<String, Object> options = new java.util.LinkedHashMap<>();
+        putOption(options, "format", source.getFormat());
+        putOption(options, "layer", source.getLayer());
+        putOption(options, "nodes_file", source.getNodesFile());
+        putOption(options, "endpoint_snap_tolerance", source.getEndpointSnapTolerance());
+        putOption(options, "intersection_tolerance", source.getIntersectionTolerance());
+        putOption(options, "split_intersections", source.getSplitIntersections());
+        putOption(options, "turn_restrictions_file", source.getTurnRestrictionsFile());
+        putOption(options, "delimiter", source.getDelimiter());
+        putOption(options, "charset", source.getCharset());
+        putOption(options, "from_node_column", source.getFromNodeColumn());
+        putOption(options, "to_node_column", source.getToNodeColumn());
+        putOption(options, "geometry_column", source.getGeometryColumn());
+        putOption(options, "node_id_column", source.getNodeIdColumn());
+        putOption(options, "longitude_column", source.getLongitudeColumn());
+        putOption(options, "latitude_column", source.getLatitudeColumn());
+        putOption(options, "road_class_column", source.getRoadClassColumn());
+        putOption(options, "speed_column", source.getSpeedColumn());
+        putOption(options, "direction_column", source.getDirectionColumn());
+        putOption(options, "access_column", source.getAccessColumn());
+        putOption(options, "name_column", source.getNameColumn());
+        if (source.getPropertyMapping() != null && !source.getPropertyMapping().isEmpty()) {
+            options.put("property_mapping", new java.util.LinkedHashMap<>(source.getPropertyMapping()));
+        }
+        return options;
+    }
+
+    private void applyReaderOptions(CustomRoadSourceProperties config, Map<String, Object> options) {
+        if (options == null || options.isEmpty()) {
+            return;
+        }
+        config.setFormat(option(options, "format"));
+        config.setLayer(option(options, "layer"));
+        config.setNodesFile(option(options, "nodes_file"));
+        String endpointTolerance = option(options, "endpoint_snap_tolerance");
+        if (endpointTolerance != null) {
+            config.setEndpointSnapTolerance(Double.valueOf(endpointTolerance));
+        }
+        String intersectionTolerance = option(options, "intersection_tolerance");
+        if (intersectionTolerance != null) {
+            config.setIntersectionTolerance(Double.valueOf(intersectionTolerance));
+        }
+        String splitIntersections = option(options, "split_intersections");
+        if (splitIntersections != null) {
+            config.setSplitIntersections(Boolean.parseBoolean(splitIntersections));
+        }
+        config.setTurnRestrictionsFile(option(options, "turn_restrictions_file"));
+        config.setDelimiter(option(options, "delimiter"));
+        config.setCharset(option(options, "charset"));
+        config.setFromNodeColumn(option(options, "from_node_column"));
+        config.setToNodeColumn(option(options, "to_node_column"));
+        config.setGeometryColumn(option(options, "geometry_column"));
+        config.setNodeIdColumn(option(options, "node_id_column"));
+        config.setLongitudeColumn(option(options, "longitude_column"));
+        config.setLatitudeColumn(option(options, "latitude_column"));
+        config.setRoadClassColumn(option(options, "road_class_column"));
+        config.setSpeedColumn(option(options, "speed_column"));
+        config.setDirectionColumn(option(options, "direction_column"));
+        config.setAccessColumn(option(options, "access_column"));
+        config.setNameColumn(option(options, "name_column"));
+        Object mapping = options.get("property_mapping");
+        if (mapping instanceof Map<?, ?> map) {
+            Map<String, String> propertyMapping = new java.util.LinkedHashMap<>();
+            map.forEach((key, value) -> {
+                if (key != null && value != null) {
+                    propertyMapping.put(String.valueOf(key), String.valueOf(value));
+                }
+            });
+            config.setPropertyMapping(propertyMapping);
+        }
+    }
+
+    private void putOption(Map<String, Object> options, String key, Object value) {
+        if (value != null) {
+            options.put(key, value);
+        }
+    }
+
+    private String option(Map<String, Object> options, String key) {
+        Object value = options.get(key);
+        return value == null ? null : String.valueOf(value);
     }
 
     private RoadNetworkVersion requireVersion(Path versionDirectory) {

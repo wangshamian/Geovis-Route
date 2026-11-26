@@ -968,6 +968,17 @@ public class GraphHopper {
             throw new IllegalStateException("Couldn't load from existing folder: " + ghLocation
                     + " but also cannot use file for DataReader as it wasn't specified!");
 
+        importAdditionalOSM(_getOSMFile(), true);
+    }
+
+    /**
+     * Appends another OSM source to the graph currently being built.
+     */
+    protected void importAdditionalOSM(File file) {
+        importAdditionalOSM(file, false);
+    }
+
+    private void importAdditionalOSM(File file, boolean createGraph) {
         List<CustomArea> customAreas = readCountries();
         if (isEmpty(customAreasDirectory)) {
             logger.info("未使用自定义区域，未提供 custom_areas.directory");
@@ -983,19 +994,21 @@ public class GraphHopper {
             logger.info("正在为以下国家应用规则: {}", countryRuleFactory.getCountryToRuleMap().keySet());
         }
 
-        logger.info("开始从 " + osmFile + " 创建图");
-        OSMReader reader = new OSMReader(baseGraph.getBaseGraph(), osmParsers, osmReaderConfig).setFile(_getOSMFile()).
+        logger.info("开始从 " + file.getAbsolutePath() + " 导入 OSM 来源");
+        OSMReader reader = new OSMReader(baseGraph.getBaseGraph(), osmParsers, osmReaderConfig).setFile(file).
                 setAreaIndex(areaIndex).
                 setElevationProvider(eleProvider).
                 setCountryRuleFactory(countryRuleFactory);
         logger.info("使用 " + getBaseGraphString() + ", 内存:" + getMemInfo());
 
-        createBaseGraphAndProperties();
+        if (createGraph) {
+            createBaseGraphAndProperties();
+        }
 
         try {
             reader.readGraph();
         } catch (IOException ex) {
-            throw new RuntimeException("Cannot read file " + getOSMFile(), ex);
+            throw new RuntimeException("Cannot read file " + file, ex);
         }
         DateFormat f = createFormatter();
         properties.put("datareader.import.date", f.format(new Date()));

@@ -55,6 +55,8 @@ public class RoadNetworkVersion {
         @JsonProperty("overlay_tags")
         private List<String> overlayTags = new ArrayList<>();
         private Map<String, String> tags = new LinkedHashMap<>();
+        @JsonProperty("reader_options")
+        private Map<String, Object> readerOptions = new LinkedHashMap<>();
         @JsonProperty("feature_count")
         private int featureCount;
         @JsonProperty("segment_count")

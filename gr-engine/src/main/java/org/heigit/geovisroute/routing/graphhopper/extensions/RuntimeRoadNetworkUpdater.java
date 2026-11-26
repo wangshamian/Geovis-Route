@@ -43,9 +43,16 @@ public class RuntimeRoadNetworkUpdater {
 
             long importStart = System.currentTimeMillis();
             graphHopper.initOSMParsersIfNeeded();
+            if (graphHopper.getProcessContext() != null) {
+                graphHopper.getProcessContext().initArrays();
+            }
             ImportSummary summary = new CustomRoadNetworkImporter(
-                    graph, graphHopper.getEncodingManager(), graphHopper.getOSMParsers())
+                    graph, graphHopper.getEncodingManager(), graphHopper.getOSMParsers(),
+                    graphHopper.getProcessContext())
                     .importGeoJson(geoJson, config);
+            if (graphHopper.getProcessContext() != null) {
+                graphHopper.getProcessContext().finish();
+            }
             long importMs = System.currentTimeMillis() - importStart;
 
             int nodesAdded = graph.getNodes() - nodesBefore;

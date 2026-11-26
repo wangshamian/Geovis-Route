@@ -47,7 +47,22 @@ public class RoutingProfileManager {
         return instance;
     }
 
-    public void initialize(EngineProperties config, String graphVersion) {
+    public synchronized void initialize(EngineProperties config, String graphVersion) {
+        initializeInternal(config, graphVersion, true, false);
+    }
+
+    public synchronized void rebuild(EngineProperties config, String graphVersion) {
+        rebuild(config, graphVersion, false);
+    }
+
+    public synchronized void rebuild(EngineProperties config, String graphVersion, boolean forceRebuild) {
+        RoutingProfileManagerStatus.setReady(false);
+        closeProfiles();
+        initializeInternal(config, graphVersion, false, forceRebuild);
+    }
+
+    private void initializeInternal(EngineProperties config, String graphVersion,
+                                    boolean exitOnFailure, boolean forceRebuild) {
         RuntimeUtility.printRAMInfo("", LOGGER);
         long startTime = System.currentTimeMillis();
         routingProfiles = new LinkedHashMap<>();
@@ -65,7 +80,9 @@ public class RoutingProfileManager {
             int nTotalTasks = 0;
             for (Map.Entry<String, ProfileProperties> profile : profiles.entrySet()) {
                 if (profile.getValue().getProfilesTypes() != null && profile.getValue().getEnabled()) {
-                    Callable<RoutingProfile> task = new RoutingProfileLoader(profile.getKey(), profile.getValue(), config, graphVersion, loadContext);
+                    Callable<RoutingProfile> task = new RoutingProfileLoader(
+                            profile.getKey(), profile.getValue(), config, graphVersion,
+                            loadContext, forceRebuild);
                     compService.submit(task);
                     nTotalTasks++;
                 }
@@ -101,11 +118,17 @@ public class RoutingProfileManager {
         } catch (ExecutionException ex) {
             fail("ExecutionException while initializing RoutingProfileManager: " + ex.getMessage());
             Thread.currentThread().interrupt();
+            if (!exitOnFailure) {
+                throw new IllegalStateException("Routing profile rebuild failed", ex);
+            }
             return;
         } catch (Exception ex) {
             fail("Unhandled exception at RoutingProfileManager initialization: " + ex.getMessage());
             Thread.currentThread().interrupt();
-            System.exit(1);
+            if (exitOnFailure) {
+                System.exit(1);
+            }
+            throw new IllegalStateException("Routing profile rebuild failed", ex);
         }
         RuntimeUtility.clearMemory(LOGGER);
         if (LOGGER.isInfoEnabled())
@@ -139,10 +162,19 @@ public class RoutingProfileManager {
     }
 
     public void destroy() {
-        for (RoutingProfile rp : routingProfiles.values()) {
-            rp.close();
-        }
+        closeProfiles();
         instance = null;
+    }
+
+    private void closeProfiles() {
+        for (RoutingProfile rp : routingProfiles.values()) {
+            try {
+                rp.close();
+            } catch (Exception e) {
+                LOGGER.warn("关闭 Profile " + rp.name() + " 失败，将继续释放其他 Profile: " + e.getMessage());
+            }
+        }
+        routingProfiles.clear();
     }
 
     private void fail(String message) {

@@ -3,6 +3,7 @@ package org.heigit.geovisroute.api;
 import jakarta.servlet.ServletContextListener;
 import org.apache.log4j.Logger;
 import org.heigit.geovisroute.api.config.ApiEngineProperties;
+import org.heigit.geovisroute.api.buildsource.BuildSourceService;
 import org.heigit.geovisroute.api.services.GraphService;
 import org.heigit.geovisroute.api.servlet.listeners.GRInitContextListener;
 import org.heigit.geovisroute.util.AppInfo;
@@ -40,9 +41,11 @@ public class Application extends SpringBootServletInitializer {
     }
 
     @Bean("orsInitContextListenerBean")
-    public ServletListenerRegistrationBean<ServletContextListener> createORSInitContextListenerBean(ApiEngineProperties apiEngineProperties, GraphService graphService) {
+    public ServletListenerRegistrationBean<ServletContextListener> createORSInitContextListenerBean(
+            ApiEngineProperties apiEngineProperties, GraphService graphService,
+            BuildSourceService buildSourceService) {
         ServletListenerRegistrationBean<ServletContextListener> bean = new ServletListenerRegistrationBean<>();
-        bean.setListener(new GRInitContextListener(apiEngineProperties, graphService));
+        bean.setListener(new GRInitContextListener(apiEngineProperties, graphService, buildSourceService));
         return bean;
     }
 }

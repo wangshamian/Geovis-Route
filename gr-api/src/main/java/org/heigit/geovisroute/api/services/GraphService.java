@@ -196,10 +196,26 @@ public class GraphService {
 
     private void activateGraphs() {
         try {
-            isActivatingGraphs.set(true);
+            rebuildGraphs("graph activation");
+        } catch (Exception e) {
+            LOGGER.warn("由于未预期的异常，无法激活图：" + e);
+        } finally {
+            isActivatingGraphs.set(false);
+            graphActivationAttemptWasBlocked.set(false);
+        }
+    }
+
+    public synchronized void rebuildGraphs(String trigger) {
+        rebuildGraphs(trigger, false);
+    }
+
+    public synchronized void rebuildGraphs(String trigger, boolean forceRebuild) {
+        LOGGER.info("开始重建路由图: " + trigger);
+        isActivatingGraphs.set(true);
+        try {
             graphManagers.clear();
             RoutingProfileManager routingProfileManager = RoutingProfileManager.getInstance();
-            routingProfileManager.initialize(engineProperties, AppInfo.GRAPH_VERSION);
+            routingProfileManager.rebuild(engineProperties, AppInfo.GRAPH_VERSION, forceRebuild);
             for (RoutingProfile profile : routingProfileManager.getUniqueProfiles()) {
                 GRGraphManager orsGraphManager = profile.getGraphhopper().getOrsGraphManager();
                 if (orsGraphManager != null && orsGraphManager.useGraphRepository()) {
@@ -210,11 +226,9 @@ public class GraphService {
                     addGraphManagerInstance(orsGraphManager);
                 }
             }
-        } catch (Exception e) {
-            LOGGER.warn("由于未预期的异常，无法激活图：" + e);
+            LOGGER.info("路由图重建完成: " + trigger);
         } finally {
             isActivatingGraphs.set(false);
-            graphActivationAttemptWasBlocked.set(false);
         }
     }
 }

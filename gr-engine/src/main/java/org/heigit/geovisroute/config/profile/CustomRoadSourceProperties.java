@@ -8,9 +8,10 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 建图阶段使用的一个自定义路网输入源。
+ * 建图阶段使用的一个路网输入源。
  * <p>
- * 每个来源可以独立指定 add 或 overlay，便于在同一个 profile 中同时固化新增道路和属性替换。
+ * 支持 OSM、GeoPackage、Shapefile、GeoJSON 和 CSV。OSM 使用 GraphHopper 原生解析器导入，
+ * 其他来源可以独立指定 add 或 overlay。
  */
 @Getter
 @Setter
@@ -18,11 +19,74 @@ public class CustomRoadSourceProperties {
     @JsonProperty("file")
     private String file;
 
+    @JsonProperty("format")
+    private String format;
+
+    @JsonProperty("layer")
+    private String layer;
+
+    @JsonProperty("nodes_file")
+    private String nodesFile;
+
+    @JsonProperty("delimiter")
+    private String delimiter;
+
+    @JsonProperty("charset")
+    private String charset;
+
+    @JsonProperty("from_node_column")
+    private String fromNodeColumn;
+
+    @JsonProperty("to_node_column")
+    private String toNodeColumn;
+
+    @JsonProperty("geometry_column")
+    private String geometryColumn;
+
+    @JsonProperty("node_id_column")
+    private String nodeIdColumn;
+
+    @JsonProperty("longitude_column")
+    private String longitudeColumn;
+
+    @JsonProperty("latitude_column")
+    private String latitudeColumn;
+
+    @JsonProperty("road_class_column")
+    private String roadClassColumn;
+
+    @JsonProperty("speed_column")
+    private String speedColumn;
+
+    @JsonProperty("direction_column")
+    private String directionColumn;
+
+    @JsonProperty("access_column")
+    private String accessColumn;
+
+    @JsonProperty("name_column")
+    private String nameColumn;
+
+    @JsonProperty("property_mapping")
+    private Map<String, String> propertyMapping;
+
     @JsonProperty("mode")
     private String mode;
 
     @JsonProperty("snap_radius")
     private Double snapRadius;
+
+    @JsonProperty("endpoint_snap_tolerance")
+    private Double endpointSnapTolerance;
+
+    @JsonProperty("intersection_tolerance")
+    private Double intersectionTolerance;
+
+    @JsonProperty("split_intersections")
+    private Boolean splitIntersections;
+
+    @JsonProperty("turn_restrictions_file")
+    private String turnRestrictionsFile;
 
     @JsonProperty("match_tolerance")
     private Double matchTolerance;

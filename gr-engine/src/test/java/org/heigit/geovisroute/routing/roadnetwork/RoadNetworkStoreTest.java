@@ -80,6 +80,50 @@ class RoadNetworkStoreTest {
         assertThat(sources.get(0).getFile()).endsWith("001.geojson");
     }
 
+    @Test
+    void shouldVersionCsvRoadSourceWithNodeSidecar(@TempDir Path tempDir) throws Exception {
+        Path nodes = tempDir.resolve("nodes.csv");
+        Files.writeString(nodes, """
+                node_id,lon,lat
+                A,120.1,23.1
+                B,120.2,23.2
+                C,120.3,23.3
+                """);
+        Path edges = tempDir.resolve("edges.csv");
+        Files.writeString(edges, """
+                from_node_id,to_node_id,wkt,road_class,direction,speed_kph,access,name
+                A,B,"LINESTRING (120.1 23.1, 120.2 23.2)",primary,forward,40,true,Main Road
+                B,C,"LINESTRING (120.2 23.2, 120.3 23.3)",secondary,both,30,true,Side Road
+                """);
+        Files.writeString(tempDir.resolve("turn-restrictions.csv"), """
+                from_node_id,via_node_id,to_node_id,restriction
+                A,B,C,no_right_turn
+                """);
+        CustomRoadSourceProperties sourceProperties = new CustomRoadSourceProperties();
+        sourceProperties.setFile(edges.toString());
+        sourceProperties.setNodesFile("nodes.csv");
+        sourceProperties.setTurnRestrictionsFile("turn-restrictions.csv");
+
+        RoadNetworkVersionRequest request = new RoadNetworkVersionRequest();
+        request.setSources(List.of(sourceProperties));
+        RoadNetworkVersion version = new RoadNetworkStore(tempDir.resolve("store"))
+                .createVersion("csv-network", request);
+
+        assertThat(version.getStatus()).isEqualTo(RoadNetworkVersionStatus.READY);
+        assertThat(version.getValidation().getFeatureCount()).isEqualTo(2);
+        assertThat(version.getValidation().getSegmentCount()).isEqualTo(2);
+        assertThat(version.getSources()).hasSize(1);
+        assertThat(version.getSources().get(0).getReaderOptions())
+                .containsEntry("nodes_file", "001-nodes.csv")
+                .containsEntry("turn_restrictions_file", "001-turn-restrictions.csv");
+        assertThat(tempDir.resolve("store/networks/csv-network/versions")
+                .resolve(version.getVersionId()).resolve("sources/001-nodes.csv"))
+                .exists();
+        assertThat(tempDir.resolve("store/networks/csv-network/versions")
+                .resolve(version.getVersionId()).resolve("sources/001-turn-restrictions.csv"))
+                .exists();
+    }
+
     private RoadNetworkVersionRequest request(Path source, String mode) {
         CustomRoadSourceProperties sourceProperties = new CustomRoadSourceProperties();
         sourceProperties.setFile(source.toString());

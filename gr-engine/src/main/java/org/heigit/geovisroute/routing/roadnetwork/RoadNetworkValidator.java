@@ -1,6 +1,8 @@
 package org.heigit.geovisroute.routing.roadnetwork;
 
 import com.graphhopper.util.DistanceCalcEarth;
+import org.heigit.geovisroute.config.profile.CustomRoadNetworkProperties;
+import org.heigit.geovisroute.routing.graphhopper.extensions.ExternalRoadSourceReader;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -12,10 +14,11 @@ import java.time.Instant;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 /**
- * Validates the custom road GeoJSON sources before they can be published.
+ * Validates custom road sources before they can be published.
  */
 public class RoadNetworkValidator {
     private static final Set<String> RESTRICTION_TAGS = Set.of(
@@ -29,7 +32,7 @@ public class RoadNetworkValidator {
         report.setValidatedAt(Instant.now().toString());
 
         if (version.getSources() == null || version.getSources().isEmpty()) {
-            report.addIssue("ERROR", "NO_SOURCES", null, "路网版本至少需要一个 GeoJSON 来源");
+            report.addIssue("ERROR", "NO_SOURCES", null, "路网版本至少需要一个路网来源");
         } else {
             Set<String> checksums = new LinkedHashSet<>();
             for (RoadNetworkVersion.Source source : version.getSources()) {
@@ -47,7 +50,7 @@ public class RoadNetworkValidator {
         Path file = versionDirectory.resolve(source.getStoredFile()).normalize();
         if (!file.startsWith(versionDirectory.normalize()) || !Files.isRegularFile(file)) {
             report.addIssue("ERROR", "SOURCE_NOT_FOUND", sourceId,
-                    "找不到版本内保存的 GeoJSON 文件: " + source.getStoredFile());
+                    "找不到版本内保存的路网文件: " + source.getStoredFile());
             return;
         }
 
@@ -67,12 +70,27 @@ public class RoadNetworkValidator {
                     "match_tolerance 必须大于 0");
         }
         validateOverlayTags(source, report);
+        validateRestrictionFile(file, source, report);
 
         if (source.getSha256() != null && !checksums.add(source.getSha256())) {
             report.addIssue("WARNING", "DUPLICATE_SOURCE", sourceId,
                     "该来源与其他来源内容完全相同，请确认是否重复导入");
         }
 
+        if (isGeoJson(file)) {
+            validateGeoJsonSource(file, sourceId, report, source);
+        } else {
+            validateExternalSource(file, sourceId, report, source);
+        }
+    }
+
+    private boolean isGeoJson(Path file) {
+        String name = file.getFileName().toString().toLowerCase(Locale.ROOT);
+        return name.endsWith(".geojson") || name.endsWith(".json");
+    }
+
+    private void validateGeoJsonSource(Path file, String sourceId, RoadNetworkValidationReport report,
+                                       RoadNetworkVersion.Source source) {
         try {
             JSONObject root = new JSONObject(Files.readString(file));
             SourceStats stats = new SourceStats();
@@ -98,6 +116,74 @@ public class RoadNetworkValidator {
         }
     }
 
+    private void validateExternalSource(Path file, String sourceId, RoadNetworkValidationReport report,
+                                        RoadNetworkVersion.Source source) {
+        try {
+            CustomRoadNetworkProperties config = readerConfig(file, source);
+            ExternalRoadSourceReader.RoadSourceStats stats =
+                    new ExternalRoadSourceReader().inspect(file, config);
+            source.setFeatureCount(stats.featureCount());
+            source.setSegmentCount(stats.segmentCount());
+            source.setLengthMeters(stats.lengthMeters());
+            report.setFeatureCount(report.getFeatureCount() + stats.featureCount());
+            report.setSegmentCount(report.getSegmentCount() + stats.segmentCount());
+            report.setTotalLengthMeters(report.getTotalLengthMeters() + stats.lengthMeters());
+
+            if (stats.segmentCount() == 0) {
+                report.addIssue("ERROR", "NO_LINE_GEOMETRY", sourceId,
+                        "来源中没有可导入的线状几何");
+            }
+            if (stats.invalidCoordinateCount() > 0) {
+                report.addIssue("ERROR", "INVALID_COORDINATE", sourceId,
+                        "来源包含 " + stats.invalidCoordinateCount() + " 个非法经纬度坐标");
+            }
+        } catch (IllegalArgumentException | IOException e) {
+            report.addIssue("ERROR", "SOURCE_READ_FAILED", sourceId,
+                    "读取路网来源失败: " + e.getMessage());
+        }
+    }
+
+    private CustomRoadNetworkProperties readerConfig(Path file, RoadNetworkVersion.Source source) {
+        CustomRoadNetworkProperties config = new CustomRoadNetworkProperties();
+        config.setFile(file.toString());
+        Map<String, Object> options = source.getReaderOptions();
+        if (options == null) {
+            return config;
+        }
+        config.setFormat(option(options, "format"));
+        config.setLayer(option(options, "layer"));
+        config.setNodesFile(option(options, "nodes_file"));
+        config.setDelimiter(option(options, "delimiter"));
+        config.setCharset(option(options, "charset"));
+        config.setFromNodeColumn(option(options, "from_node_column"));
+        config.setToNodeColumn(option(options, "to_node_column"));
+        config.setGeometryColumn(option(options, "geometry_column"));
+        config.setNodeIdColumn(option(options, "node_id_column"));
+        config.setLongitudeColumn(option(options, "longitude_column"));
+        config.setLatitudeColumn(option(options, "latitude_column"));
+        config.setRoadClassColumn(option(options, "road_class_column"));
+        config.setSpeedColumn(option(options, "speed_column"));
+        config.setDirectionColumn(option(options, "direction_column"));
+        config.setAccessColumn(option(options, "access_column"));
+        config.setNameColumn(option(options, "name_column"));
+        Object mapping = options.get("property_mapping");
+        if (mapping instanceof Map<?, ?> map) {
+            Map<String, String> propertyMapping = new java.util.LinkedHashMap<>();
+            map.forEach((key, value) -> {
+                if (key != null && value != null) {
+                    propertyMapping.put(String.valueOf(key), String.valueOf(value));
+                }
+            });
+            config.setPropertyMapping(propertyMapping);
+        }
+        return config;
+    }
+
+    private String option(Map<String, Object> options, String key) {
+        Object value = options.get(key);
+        return value == null ? null : String.valueOf(value);
+    }
+
     private void validateOverlayTags(RoadNetworkVersion.Source source,
                                      RoadNetworkValidationReport report) {
         List<String> tags = source.getOverlayTags();
@@ -112,6 +198,22 @@ public class RoadNetworkValidator {
                 report.addIssue("WARNING", "UNSUPPORTED_OVERLAY_TAG", source.getSourceId(),
                         "overlay_tags 中的 '" + tag + "' 当前不会被导入");
             }
+        }
+    }
+
+    private void validateRestrictionFile(Path roadFile, RoadNetworkVersion.Source source,
+                                         RoadNetworkValidationReport report) {
+        Map<String, Object> options = source.getReaderOptions();
+        if (options == null || options.get("turn_restrictions_file") == null) {
+            return;
+        }
+        Path restrictions = Path.of(String.valueOf(options.get("turn_restrictions_file")));
+        if (!restrictions.isAbsolute()) {
+            restrictions = roadFile.getParent().resolve(restrictions).normalize();
+        }
+        if (!Files.isRegularFile(restrictions)) {
+            report.addIssue("ERROR", "TURN_RESTRICTIONS_NOT_FOUND", source.getSourceId(),
+                    "找不到转向限制文件: " + restrictions);
         }
     }
 

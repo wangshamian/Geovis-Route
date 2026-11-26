@@ -89,8 +89,7 @@
     <button class="tab active" data-tab="route">路线规划</button>
     <button class="tab" data-tab="iso">等时线</button>
     <button class="tab" data-tab="offroad">越野路径</button>
-    <button class="tab" data-tab="hybrid">公路+越野</button>
-    <button class="tab" data-tab="roads">路网管理</button>
+    <button class="tab" data-tab="hybrid">混合路由</button>
   </div>
 
   <div class="row">
@@ -347,55 +346,6 @@
       <span style="color:#555;font-size:12px;flex:1">公路段按路网速度，越野段按上/下坡分别衰减</span>
       <button class="act secondary" id="hybrid-cancel" style="display:none;color:#b3261e;border-color:#b3261e">取消</button>
     </div>
-  </div>
-
-  <div id="tab-roads" style="display:none">
-    <div class="row">
-      <label class="lbl">GeoJSON</label>
-      <input type="file" id="roads-file" accept=".geojson,.json,application/geo+json,application/json" style="flex:1" />
-    </div>
-    <div class="row">
-      <label class="lbl">目标 profile</label>
-      <div id="roads-profiles" style="flex:1;color:#222;display:flex;gap:10px;flex-wrap:wrap">
-        <label><input type="checkbox" value="driving-car" checked /> driving-car</label>
-        <label><input type="checkbox" value="driving-hgv" checked /> driving-hgv</label>
-        <label><input type="checkbox" value="driving-military" checked /> driving-military</label>
-      </div>
-    </div>
-    <div class="row">
-      <label class="lbl">模式</label>
-      <select id="roads-mode">
-        <option value="add" selected>add · 新增道路</option>
-        <option value="overlay">overlay · 覆盖已有道路属性</option>
-      </select>
-    </div>
-    <div class="row">
-      <label class="lbl">吸附半径</label>
-      <input type="number" id="roads-snap" value="25" min="0" max="500" step="1" />
-      <span style="color:#777">米（add）</span>
-    </div>
-    <div class="row">
-      <label class="lbl">匹配容差</label>
-      <input type="number" id="roads-tolerance" value="20" min="1" max="200" step="1" />
-      <span style="color:#777">米（overlay）</span>
-    </div>
-    <div class="row">
-      <label class="lbl">overlay 字段</label>
-      <input type="text" id="roads-tags" value="maxheight,maxwidth,maxweight,maxlength,maxaxleload,maxgradient,maxforddepth,maxbridgeload" />
-    </div>
-    <div class="row">
-      <label class="lbl">持久化</label>
-      <label style="flex:1;color:#222"><input type="checkbox" id="roads-persist" checked /> 保存记录，重启或删图重建后自动重放</label>
-    </div>
-    <div class="row">
-      <button class="act" id="roads-apply" type="button">加载到路网</button>
-      <button class="act secondary" id="roads-list" type="button">刷新已保存记录</button>
-    </div>
-    <div class="row">
-      <button class="act secondary" id="roads-manager" type="button">进入路网版本管理</button>
-    </div>
-    <div class="result" id="roads-result"></div>
-    <div class="result" id="roads-records"></div>
   </div>
 
   <div class="row" style="margin-top:8px">
@@ -768,7 +718,7 @@ const isoEntities = [];
 const offroadEntities = []; // 起终点标记
 const offroadShapes = [];   // 路径
 const offroadBarriers = []; // 障碍区域，单独存放以便显隐切换
-// 公路+越野混合页使用独立状态，避免与纯越野页互相覆盖
+// 混合路由页使用独立状态，避免与纯越野页互相覆盖
 let hybridPoints = [];      // WGS84 [lat, lng]
 const hybridEntities = [];
 const hybridShapes = [];
@@ -1663,7 +1613,7 @@ function drawOffroad(data) {
   bindOffroadProfileHover();
 }
 
-// ---------- 公路+越野混合（独立标签页，状态与纯越野互不影响） ----------
+// ---------- 混合路由（独立标签页，状态与纯越野互不影响） ----------
 function renderHybridMarkers() {
   removeEntities(hybridEntities);
   hybridPoints.forEach((p, i) => {
@@ -1700,7 +1650,7 @@ async function computeHybrid() {
   const controller = new AbortController();
   hybridAbort = controller;
 
-  loadingEl.textContent = `公路+越野混合计算中（网格 ${gridInterval} m）…`;
+  loadingEl.textContent = `混合路由计算中（网格 ${gridInterval} m）…`;
   loadingEl.style.display = 'inline';
   hybridCancelEl.style.display = 'inline-block';
   hybridActionsEl.style.display = 'flex';
@@ -1710,7 +1660,7 @@ async function computeHybrid() {
   const timer = setInterval(() => {
     elapsed += 1;
     if (hybridAbort === controller) {
-      loadingEl.textContent = `公路+越野混合计算中 ${elapsed}s（网格 ${gridInterval} m）…`;
+      loadingEl.textContent = `混合路由计算中 ${elapsed}s（网格 ${gridInterval} m）…`;
     }
   }, 1000);
   try {
@@ -2316,7 +2266,6 @@ function switchTab(tab) {
   document.getElementById('tab-iso').style.display = tab === 'iso' ? '' : 'none';
   document.getElementById('tab-offroad').style.display = tab === 'offroad' ? '' : 'none';
   document.getElementById('tab-hybrid').style.display = tab === 'hybrid' ? '' : 'none';
-  document.getElementById('tab-roads').style.display = tab === 'roads' ? '' : 'none';
   // 地形坡度在越野路径页与混合页都需要，其他页面用椭球体
   applyTerrainForTab(tab);
   // 越野/混合页默认使用卫星影像底图；切回其他 tab 时恢复高德路网
@@ -2335,12 +2284,7 @@ function switchTab(tab) {
       ? '点击地球选等时线中心点；再点一次会以新点重新计算。<br />范围值支持多级，用逗号分隔（最多 5 级），如 300,600,900。'
       : tab === 'offroad'
         ? '按网格坡度计算可直接通行的越野路径，自动使用卫星影像底图并显示高程剖面。<br />点击选起点，再点一次选终点；网格间距越小越精细，但计算越慢。可调整坡度阈值、障碍显示与地形起伏，结果支持导出 GPX/GeoJSON。'
-        : tab === 'hybrid'
-          ? '公路+越野混合（军车）：网格落在公路上时按路网速度计算，否则按越野速度并结合坡度衰减（上坡更慢、下坡仅适度减速）。军车类型会改变越野基准速度、上下坡衰减强度与公路速度折减：轮式 30 km/h、履带 20 km/h、后勤 15 km/h。<br />路线策略：时间最优按真实耗时选路；公路优先在耗时接近时倾向路网；越野隐蔽则提高公路通行代价、尽量走越野。<br />点击选起点，再点一次选终点；结果给出分段明细。'
-          : '运行时把一个 GeoJSON 路网文件加载进已构建的路网，无需重启。<br />add：把线状要素作为新道路注入路网（吸附半径内连接最近节点）；overlay：按几何匹配已有 OSM 边并覆盖限高/限宽/限重等属性。<br />更新期间其他图相关请求会返回 503“路网更新中”；勾选持久化后，重启或删除 graphs 重建时会自动重放记录。';
-  if (tab === 'roads') {
-    refreshRoadsList();
-  }
+        : '混合路由（军车）：网格落在公路上时按路网速度计算，否则按越野速度并结合坡度衰减（上坡更慢、下坡仅适度减速）。军车类型会改变越野基准速度、上下坡衰减强度与公路速度折减：轮式 30 km/h、履带 20 km/h、后勤 15 km/h。<br />路线策略：时间最优按真实耗时选路；公路优先在耗时接近时倾向路网；越野隐蔽则提高公路通行代价、尽量走越野。<br />点击选起点，再点一次选终点；结果给出分段明细。';
   clearOverlays();
 }
 
@@ -2521,91 +2465,6 @@ if (viewer) {
     }
   });
 }
-
-// ---------- 路网管理（运行时动态加载自定义路网） ----------
-const roadsFileEl = document.getElementById('roads-file');
-const roadsModeEl = document.getElementById('roads-mode');
-const roadsSnapEl = document.getElementById('roads-snap');
-const roadsToleranceEl = document.getElementById('roads-tolerance');
-const roadsTagsEl = document.getElementById('roads-tags');
-const roadsPersistEl = document.getElementById('roads-persist');
-const roadsResultEl = document.getElementById('roads-result');
-const roadsRecordsEl = document.getElementById('roads-records');
-
-function selectedRoadsProfiles() {
-  return Array.from(document.querySelectorAll('#roads-profiles input:checked')).map(el => el.value);
-}
-
-function formatRoadsTime(ms) {
-  return ms >= 1000 ? `${(ms / 1000).toFixed(1)} 秒` : `${ms || 0} 毫秒`;
-}
-
-async function applyRoads() {
-  const file = roadsFileEl.files && roadsFileEl.files[0];
-  if (!file) {
-    roadsResultEl.innerHTML = '<span style="color:#b3261e">请先选择一个 GeoJSON 文件</span>';
-    return;
-  }
-  const profiles = selectedRoadsProfiles();
-  if (!profiles.length) {
-    roadsResultEl.innerHTML = '<span style="color:#b3261e">请至少选择一个目标 profile</span>';
-    return;
-  }
-  roadsResultEl.innerHTML = `<span style="color:#777">正在加载 ${file.name} 并重建路网索引，请稍候…</span>`;
-  try {
-    const text = await file.text();
-    const params = new URLSearchParams();
-    profiles.forEach(p => params.append('profiles', p));
-    params.set('mode', roadsModeEl.value);
-    params.set('snap_radius', roadsSnapEl.value);
-    params.set('match_tolerance', roadsToleranceEl.value);
-    params.set('persist', roadsPersistEl.checked ? 'true' : 'false');
-    if (roadsModeEl.value === 'overlay') {
-      (roadsTagsEl.value || '').split(',').map(s => s.trim()).filter(Boolean)
-        .forEach(t => params.append('overlay_tags', t));
-    }
-    const resp = await fetch(`${API_BASE}/custom-roads?${params.toString()}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: text
-    });
-    const data = await resp.json().catch(() => ({}));
-    if (!resp.ok) throw new Error(data.error || `HTTP ${resp.status}`);
-    const rows = (data.details || []).map(d =>
-      `<div>${d.profile}：新增节点 ${d.nodes_added}，新增边 ${d.edges_added}，匹配边 ${d.matched_edges}，跳过 ${d.skipped}</div>`);
-    roadsResultEl.innerHTML = `<div style="color:#1a7f37">路网更新完成（${data.mode}）：共新增节点 ${data.nodes_added}、边 ${data.edges_added}</div>`
-      + rows.join('')
-      + `<div style="color:#555;margin-top:4px">位置索引 ${formatRoadsTime(data.index_rebuild_ms)}，CH 重建 ${formatRoadsTime(data.ch_rebuild_ms)}，总耗时 ${formatRoadsTime(data.total_ms)}</div>`
-      + (data.stored_record ? `<div style="color:#777">已保存记录：${data.stored_record.file_name}</div>` : '');
-    refreshRoadsList();
-  } catch (e) {
-    roadsResultEl.innerHTML = `<span style="color:#b3261e">${String(e.message || e)}</span>`;
-  }
-}
-
-async function refreshRoadsList() {
-  try {
-    const resp = await fetch(`${API_BASE}/custom-roads`);
-    const data = await resp.json().catch(() => ({}));
-    if (!resp.ok) throw new Error(data.error || `HTTP ${resp.status}`);
-    const records = data.records || [];
-    if (!records.length) {
-      roadsRecordsEl.innerHTML = '<span style="color:#777">暂无已保存的动态路网记录</span>';
-      return;
-    }
-    roadsRecordsEl.innerHTML = '<div style="color:#555">已保存记录：</div>' + records.map(r =>
-      `<div>${r.file_name} · ${r.mode} · ${(r.profiles || []).join(', ')} · ${new Date(r.saved_at).toLocaleString()}</div>`
-    ).join('');
-  } catch (e) {
-    roadsRecordsEl.innerHTML = `<span style="color:#b3261e">读取记录失败：${String(e.message || e)}</span>`;
-  }
-}
-
-document.getElementById('roads-apply').addEventListener('click', applyRoads);
-document.getElementById('roads-list').addEventListener('click', refreshRoadsList);
-document.getElementById('roads-manager').addEventListener('click', () => {
-  window.open('road-network-manager.html', '_blank', 'noopener');
-});
 
 window.addEventListener('error', (e) => showError('页面脚本错误：' + (e.message || e.error)));
 

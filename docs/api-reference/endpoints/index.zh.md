@@ -22,6 +22,7 @@ Openrouteservice 提供了一组用于不同空间用途的端点：
 * [Export 服务](export/index.zh.md)：导出不同交通方式的基础图
 * [自定义路网动态加载](custom-roads/index.zh.md)：运行时把 GeoJSON 路网加载进已构建的路网，无需重启（本实例扩展端点）
 * [路网版本管理](road-networks/index.zh.md)：创建、校验、发布和回滚不可变的自定义路网版本（本实例扩展端点）
+* [建图数据源管理](build-sources/index.zh.md)：配置 OSM、Shapefile、GeoJSON、GeoPackage、CSV 并异步重建整张图（本实例扩展端点）
 * [Health 服务](health/index.zh.md)：获取正在运行的 openrouteservice 实例的健康状况信息
 * [Status 服务](status/index.zh.md)：获取 openrouteservice 实例的状态信息
 

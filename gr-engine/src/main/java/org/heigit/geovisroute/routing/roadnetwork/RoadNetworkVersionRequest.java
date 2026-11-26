@@ -8,7 +8,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Request for creating a road network version from server-side GeoJSON sources.
+ * Request for creating a road network version from server-side road sources.
  */
 @Getter
 @Setter

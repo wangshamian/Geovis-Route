@@ -420,6 +420,14 @@ public class WaySegmentParser {
         }
 
         /**
+         * Creates a parser that appends tower nodes after the existing graph nodes.
+         */
+        public Builder(PointAccess pointAccess, Directory directory, int firstTowerNodeId) {
+            waySegmentParser = new WaySegmentParser(
+                    new OSMNodeData(pointAccess, directory, firstTowerNodeId));
+        }
+
+        /**
          * @param elevationProvider used to determine the elevation of an OSM node
          */
         public Builder setElevationProvider(ToDoubleFunction<ReaderNode> elevationProvider) {

@@ -203,8 +203,11 @@ public class GRGraphHopper extends GraphHopperGtfs {
         CustomRoadNetworkProperties customRoads = profileProperties == null || profileProperties.getBuild() == null
                 ? null
                 : profileProperties.getBuild().getCustomRoads();
+        if (processContext != null) {
+            processContext.initArrays();
+        }
         CustomRoadNetworkImporter importer =
-                new CustomRoadNetworkImporter(getBaseGraph(), getEncodingManager(), getOSMParsers());
+                new CustomRoadNetworkImporter(getBaseGraph(), getEncodingManager(), getOSMParsers(), processContext);
         CustomRoadNetworkProperties effectiveConfig = customRoads == null
                 ? new CustomRoadNetworkProperties()
                 : customRoads;
@@ -218,6 +221,9 @@ public class GRGraphHopper extends GraphHopperGtfs {
             replayDynamicRoads(effectiveConfig, importer);
         } else {
             LOGGER.info("已关闭 custom-roads 运行期记录重放: profile={}", profileProperties.getProfileName());
+        }
+        if (processContext != null) {
+            processContext.finish();
         }
     }
 
@@ -270,8 +276,48 @@ public class GRGraphHopper extends GraphHopperGtfs {
                                                           CustomRoadSourceProperties source) {
         CustomRoadNetworkProperties config = new CustomRoadNetworkProperties();
         config.setFile(source.getFile());
+        config.setFormat(source.getFormat() != null ? source.getFormat() : defaults.getFormat());
+        config.setLayer(source.getLayer() != null ? source.getLayer() : defaults.getLayer());
+        config.setNodesFile(source.getNodesFile() != null ? source.getNodesFile() : defaults.getNodesFile());
+        config.setDelimiter(source.getDelimiter() != null ? source.getDelimiter() : defaults.getDelimiter());
+        config.setCharset(source.getCharset() != null ? source.getCharset() : defaults.getCharset());
+        config.setFromNodeColumn(source.getFromNodeColumn() != null
+                ? source.getFromNodeColumn() : defaults.getFromNodeColumn());
+        config.setToNodeColumn(source.getToNodeColumn() != null
+                ? source.getToNodeColumn() : defaults.getToNodeColumn());
+        config.setGeometryColumn(source.getGeometryColumn() != null
+                ? source.getGeometryColumn() : defaults.getGeometryColumn());
+        config.setNodeIdColumn(source.getNodeIdColumn() != null
+                ? source.getNodeIdColumn() : defaults.getNodeIdColumn());
+        config.setLongitudeColumn(source.getLongitudeColumn() != null
+                ? source.getLongitudeColumn() : defaults.getLongitudeColumn());
+        config.setLatitudeColumn(source.getLatitudeColumn() != null
+                ? source.getLatitudeColumn() : defaults.getLatitudeColumn());
+        config.setRoadClassColumn(source.getRoadClassColumn() != null
+                ? source.getRoadClassColumn() : defaults.getRoadClassColumn());
+        config.setSpeedColumn(source.getSpeedColumn() != null
+                ? source.getSpeedColumn() : defaults.getSpeedColumn());
+        config.setDirectionColumn(source.getDirectionColumn() != null
+                ? source.getDirectionColumn() : defaults.getDirectionColumn());
+        config.setAccessColumn(source.getAccessColumn() != null
+                ? source.getAccessColumn() : defaults.getAccessColumn());
+        config.setNameColumn(source.getNameColumn() != null
+                ? source.getNameColumn() : defaults.getNameColumn());
+        if (source.getPropertyMapping() != null) {
+            config.setPropertyMapping(new LinkedHashMap<>(source.getPropertyMapping()));
+        } else if (defaults.getPropertyMapping() != null) {
+            config.setPropertyMapping(new LinkedHashMap<>(defaults.getPropertyMapping()));
+        }
         config.setMode(source.getMode() != null ? source.getMode() : defaults.getMode());
         config.setSnapRadius(source.getSnapRadius() != null ? source.getSnapRadius() : defaults.getSnapRadius());
+        config.setEndpointSnapTolerance(source.getEndpointSnapTolerance() != null
+                ? source.getEndpointSnapTolerance() : defaults.getEndpointSnapTolerance());
+        config.setIntersectionTolerance(source.getIntersectionTolerance() != null
+                ? source.getIntersectionTolerance() : defaults.getIntersectionTolerance());
+        config.setSplitIntersections(source.getSplitIntersections() != null
+                ? source.getSplitIntersections() : defaults.isSplitIntersections());
+        config.setTurnRestrictionsFile(source.getTurnRestrictionsFile() != null
+                ? source.getTurnRestrictionsFile() : defaults.getTurnRestrictionsFile());
         config.setMatchTolerance(source.getMatchTolerance() != null
                 ? source.getMatchTolerance()
                 : defaults.getMatchTolerance());
@@ -295,13 +341,42 @@ public class GRGraphHopper extends GraphHopperGtfs {
                                  String sourceType) {
         Path file = Path.of(config.getFile());
         if (!Files.isRegularFile(file)) {
-            LOGGER.warn("配置的自定义路网文件不存在，跳过: {} (source={})", config.getFile(), sourceType);
+            LOGGER.warn("配置的建图来源文件不存在，跳过: {} (source={})", config.getFile(), sourceType);
             return false;
         }
-        LOGGER.info("正在从 '{}' 导入自定义路网: profile={}, mode={}, source={}",
-                config.getFile(), profileProperties.getProfileName(), config.getMode(), sourceType);
-        importer.importRoads(config);
+        String format = resolveSourceFormat(config);
+        LOGGER.info("正在导入建图来源: '{}', format={}, profile={}, mode={}, source={}",
+                config.getFile(), format, profileProperties.getProfileName(), config.getMode(), sourceType);
+        if ("osm".equals(format)) {
+            importAdditionalOSM(file.toFile());
+        } else {
+            importer.importRoads(config);
+        }
         return true;
+    }
+
+    private String resolveSourceFormat(CustomRoadNetworkProperties config) {
+        if (config.getFormat() != null && !config.getFormat().isBlank()) {
+            return config.getFormat().trim().toLowerCase(Locale.ROOT);
+        }
+        String name = Path.of(config.getFile()).getFileName().toString().toLowerCase(Locale.ROOT);
+        if (name.endsWith(".pbf") || name.endsWith(".osm")
+                || name.endsWith(".osm.gz") || name.endsWith(".osm.zip")) {
+            return "osm";
+        }
+        if (name.endsWith(".shp")) {
+            return "shapefile";
+        }
+        if (name.endsWith(".geojson") || name.endsWith(".json")) {
+            return "geojson";
+        }
+        if (name.endsWith(".gpkg")) {
+            return "geopackage";
+        }
+        if (name.endsWith(".csv")) {
+            return "csv";
+        }
+        return "";
     }
 
     /**
@@ -846,6 +921,10 @@ public class GRGraphHopper extends GraphHopperGtfs {
 
     public EngineProperties getEngineProperties() {
         return engineProperties;
+    }
+
+    public GraphProcessContext getProcessContext() {
+        return processContext;
     }
 
 //    private String getCHProfileVersion(String profile) {

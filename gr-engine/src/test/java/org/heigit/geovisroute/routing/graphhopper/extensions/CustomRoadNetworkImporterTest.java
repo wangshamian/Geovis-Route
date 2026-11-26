@@ -1,0 +1,333 @@
+package org.heigit.geovisroute.routing.graphhopper.extensions;
+
+import com.graphhopper.reader.ReaderWay;
+import com.graphhopper.reader.osm.RestrictionTagParser;
+import com.graphhopper.routing.ev.BooleanEncodedValue;
+import com.graphhopper.routing.ev.EncodedValue;
+import com.graphhopper.routing.ev.TurnRestriction;
+import com.graphhopper.routing.util.EncodingManager;
+import com.graphhopper.routing.util.OSMParsers;
+import com.graphhopper.storage.BaseGraph;
+import com.graphhopper.storage.RAMDirectory;
+import com.graphhopper.util.EdgeExplorer;
+import com.graphhopper.util.EdgeIterator;
+import com.graphhopper.util.FetchMode;
+import org.heigit.geovisroute.config.profile.CustomRoadNetworkProperties;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+class CustomRoadNetworkImporterTest {
+
+    @Test
+    void shouldCreateSharedTopologyFromCsvNodeIds(@TempDir Path tempDir) throws Exception {
+        Files.writeString(tempDir.resolve("nodes.csv"), """
+                node_id,lon,lat
+                A,120.1,23.1
+                B,120.2,23.2
+                C,120.3,23.3
+                """);
+        Path edges = tempDir.resolve("edges.csv");
+        Files.writeString(edges, """
+                from_node_id,to_node_id,wkt,road_class,direction,speed_kph,access
+                A,B,"LINESTRING (120.1 23.1, 120.15 23.15, 120.2 23.2)",primary,forward,40,true
+                B,C,"LINESTRING (120.3 23.3, 120.25 23.25, 120.2 23.2)",secondary,both,30,true
+                """);
+
+        EncodingManager encodingManager = mock(EncodingManager.class);
+        when(encodingManager.getBytesForFlags()).thenReturn(4);
+        OSMParsers osmParsers = mock(OSMParsers.class);
+        when(osmParsers.acceptWay(any(ReaderWay.class))).thenReturn(true);
+        GraphProcessContext processContext = mock(GraphProcessContext.class);
+
+        BaseGraph graph = new BaseGraph.Builder(encodingManager)
+                .setDir(new RAMDirectory())
+                .build();
+        graph.create(100);
+        try {
+            CustomRoadNetworkProperties config = new CustomRoadNetworkProperties();
+            config.setFile(edges.toString());
+            config.setNodesFile("nodes.csv");
+            config.setSnapRadius(0d);
+
+            var features = new ExternalRoadSourceReader().read(edges, config);
+            var topology = new RoadTopologyNormalizer().normalize(features, 1d, 1d, true);
+            assertThat(topology.nodes()).hasSize(3);
+            assertThat(topology.edges()).hasSize(2);
+
+            CustomRoadNetworkImporter.ImportSummary summary =
+                    new CustomRoadNetworkImporter(graph, encodingManager, osmParsers, processContext)
+                            .importRoads(config);
+
+            assertThat(summary.getNodesAdded()).isEqualTo(3);
+            assertThat(summary.getEdgesAdded()).isEqualTo(2);
+            assertThat(graph.getNodes()).isEqualTo(3);
+            assertThat(graph.getEdges()).isEqualTo(2);
+
+            int sharedNode = findNode(graph, 23.2, 120.2);
+            EdgeExplorer explorer = graph.createEdgeExplorer();
+            EdgeIterator iterator = explorer.setBaseNode(sharedNode);
+            int degree = 0;
+            while (iterator.next()) {
+                degree++;
+                assertThat(iterator.fetchWayGeometry(FetchMode.ALL).size()).isEqualTo(3);
+            }
+            assertThat(degree).isEqualTo(2);
+            verify(processContext, org.mockito.Mockito.atLeastOnce()).processWay(
+                    any(ReaderWay.class), any(), any(), any());
+            verify(processContext, org.mockito.Mockito.atLeastOnce()).processEdge(
+                    any(ReaderWay.class), any(), any());
+        } finally {
+            graph.close();
+        }
+    }
+
+    @Test
+    void shouldSplitCrossingLinesIntoFourEdges(@TempDir Path tempDir) throws Exception {
+        Path file = tempDir.resolve("crossing.geojson");
+        Files.writeString(file, """
+                {
+                  "type": "FeatureCollection",
+                  "features": [
+                    {
+                      "type": "Feature",
+                      "properties": {"highway": "residential"},
+                      "geometry": {"type": "LineString",
+                        "coordinates": [[120.10, 23.20], [120.30, 23.20]]}
+                    },
+                    {
+                      "type": "Feature",
+                      "properties": {"highway": "residential"},
+                      "geometry": {"type": "LineString",
+                        "coordinates": [[120.20, 23.10], [120.20, 23.30]]}
+                    }
+                  ]
+                }
+                """);
+
+        TestGraph testGraph = graph();
+        try {
+            CustomRoadNetworkProperties config = config(file);
+            CustomRoadNetworkImporter.ImportSummary summary =
+                    new CustomRoadNetworkImporter(testGraph.graph(), testGraph.encodingManager(),
+                            testGraph.osmParsers()).importRoads(config);
+
+            assertThat(summary.getEdgesAdded()).isEqualTo(4);
+            assertThat(testGraph.graph().getEdges()).isEqualTo(4);
+            assertThat(testGraph.graph().getNodes()).isEqualTo(5);
+            assertThat(degree(testGraph.graph(), 23.20, 120.20)).isEqualTo(4);
+        } finally {
+            testGraph.graph().close();
+        }
+    }
+
+    @Test
+    void shouldSnapNearbyEndpointsWithinTolerance(@TempDir Path tempDir) throws Exception {
+        Path file = tempDir.resolve("snap.geojson");
+        Files.writeString(file, """
+                {
+                  "type": "FeatureCollection",
+                  "features": [
+                    {
+                      "type": "Feature",
+                      "properties": {"highway": "residential"},
+                      "geometry": {"type": "LineString",
+                        "coordinates": [[120.10, 23.10], [120.20, 23.20]]}
+                    },
+                    {
+                      "type": "Feature",
+                      "properties": {"highway": "residential"},
+                      "geometry": {"type": "LineString",
+                        "coordinates": [[120.200005, 23.200005], [120.30, 23.30]]}
+                    }
+                  ]
+                }
+                """);
+
+        TestGraph testGraph = graph();
+        try {
+            CustomRoadNetworkProperties config = config(file);
+            config.setEndpointSnapTolerance(1d);
+            new CustomRoadNetworkImporter(testGraph.graph(), testGraph.encodingManager(),
+                    testGraph.osmParsers()).importRoads(config);
+
+            assertThat(testGraph.graph().getNodes()).isEqualTo(3);
+            assertThat(testGraph.graph().getEdges()).isEqualTo(2);
+            assertThat(degree(testGraph.graph(), 23.20, 120.20)).isEqualTo(2);
+        } finally {
+            testGraph.graph().close();
+        }
+    }
+
+    @Test
+    void shouldNotConnectBridgeCrossingToGroundRoad(@TempDir Path tempDir) throws Exception {
+        Path file = tempDir.resolve("bridge.geojson");
+        Files.writeString(file, """
+                {
+                  "type": "FeatureCollection",
+                  "features": [
+                    {
+                      "type": "Feature",
+                      "properties": {"highway": "primary", "bridge": "yes", "layer": "1"},
+                      "geometry": {"type": "LineString",
+                        "coordinates": [[120.10, 23.20], [120.30, 23.20]]}
+                    },
+                    {
+                      "type": "Feature",
+                      "properties": {"highway": "residential", "layer": "0"},
+                      "geometry": {"type": "LineString",
+                        "coordinates": [[120.20, 23.10], [120.20, 23.30]]}
+                    }
+                  ]
+                }
+                """);
+
+        TestGraph testGraph = graph();
+        try {
+            CustomRoadNetworkProperties config = config(file);
+            new CustomRoadNetworkImporter(testGraph.graph(), testGraph.encodingManager(),
+                    testGraph.osmParsers()).importRoads(config);
+
+            assertThat(testGraph.graph().getNodes()).isEqualTo(4);
+            assertThat(testGraph.graph().getEdges()).isEqualTo(2);
+        } finally {
+            testGraph.graph().close();
+        }
+    }
+
+    @Test
+    void shouldApplyTurnRestrictionCsv(@TempDir Path tempDir) throws Exception {
+        Path file = tempDir.resolve("roads.geojson");
+        Files.writeString(file, """
+                {
+                  "type": "FeatureCollection",
+                  "features": [
+                    {
+                      "type": "Feature",
+                      "properties": {"highway": "primary", "from_node_id": "A", "to_node_id": "B"},
+                      "geometry": {"type": "LineString",
+                        "coordinates": [[120.10, 23.10], [120.20, 23.20]]}
+                    },
+                    {
+                      "type": "Feature",
+                      "properties": {"highway": "primary", "from_node_id": "B", "to_node_id": "C"},
+                      "geometry": {"type": "LineString",
+                        "coordinates": [[120.20, 23.20], [120.30, 23.10]]}
+                    }
+                  ]
+                }
+                """);
+        Files.writeString(tempDir.resolve("turn-restrictions.csv"), """
+                from_node_id,via_node_id,to_node_id,restriction
+                A,B,C,no_right_turn
+                """);
+
+        BooleanEncodedValue restrictionEncodedValue = TurnRestriction.create("test");
+        restrictionEncodedValue.init(new EncodedValue.InitializerConfig());
+        OSMParsers osmParsers = mock(OSMParsers.class);
+        when(osmParsers.acceptWay(any(ReaderWay.class))).thenReturn(true);
+        when(osmParsers.getRestrictionTagParsers()).thenReturn(List.of(
+                new RestrictionTagParser(List.of("motorcar"), restrictionEncodedValue)));
+        EncodingManager encodingManager = mock(EncodingManager.class);
+        when(encodingManager.getBytesForFlags()).thenReturn(4);
+        BaseGraph graph = new BaseGraph.Builder(encodingManager)
+                .setDir(new RAMDirectory())
+                .withTurnCosts(true)
+                .build();
+        graph.create(100);
+        try {
+            CustomRoadNetworkProperties config = config(file);
+            config.setTurnRestrictionsFile("turn-restrictions.csv");
+            new CustomRoadNetworkImporter(graph, encodingManager, osmParsers).importRoads(config);
+
+            int a = findNode(graph, 23.10, 120.10);
+            int b = findNode(graph, 23.20, 120.20);
+            int c = findNode(graph, 23.10, 120.30);
+            int ab = findEdge(graph, a, b);
+            int bc = findEdge(graph, b, c);
+
+            assertThat(graph.getTurnCostStorage().get(restrictionEncodedValue, ab, b, bc)).isTrue();
+        } finally {
+            graph.close();
+        }
+    }
+
+    private CustomRoadNetworkProperties config(Path file) {
+        CustomRoadNetworkProperties config = new CustomRoadNetworkProperties();
+        config.setFile(file.toString());
+        config.setSnapRadius(0d);
+        config.setEndpointSnapTolerance(1d);
+        config.setIntersectionTolerance(1d);
+        config.setSplitIntersections(true);
+        return config;
+    }
+
+    private TestGraph graph() {
+        return graph(false);
+    }
+
+    private TestGraph graph(boolean withTurnCosts) {
+        EncodingManager encodingManager = mock(EncodingManager.class);
+        when(encodingManager.getBytesForFlags()).thenReturn(4);
+        OSMParsers osmParsers = mock(OSMParsers.class);
+        when(osmParsers.acceptWay(any(ReaderWay.class))).thenReturn(true);
+        BaseGraph.Builder builder = new BaseGraph.Builder(encodingManager)
+                .setDir(new RAMDirectory());
+        if (withTurnCosts) {
+            builder.withTurnCosts(true);
+        }
+        BaseGraph graph = builder.build();
+        graph.create(100);
+        return new TestGraph(graph, encodingManager, osmParsers);
+    }
+
+    private int degree(BaseGraph graph, double lat, double lon) {
+        int node = findNode(graph, lat, lon);
+        EdgeIterator iterator = graph.createEdgeExplorer().setBaseNode(node);
+        int degree = 0;
+        while (iterator.next()) {
+            degree++;
+        }
+        return degree;
+    }
+
+    private int findNode(BaseGraph graph, double lat, double lon) {
+        int nearest = -1;
+        double nearestDistance = Double.MAX_VALUE;
+        for (int node = 0; node < graph.getNodes(); node++) {
+            double distance = com.graphhopper.util.DistanceCalcEarth.DIST_EARTH.calcDist(
+                    lat, lon, graph.getNodeAccess().getLat(node), graph.getNodeAccess().getLon(node));
+            if (distance < nearestDistance) {
+                nearest = node;
+                nearestDistance = distance;
+            }
+        }
+        if (nearest >= 0 && nearestDistance <= 1d) {
+            return nearest;
+        }
+        throw new AssertionError("Node not found: " + lat + "," + lon);
+    }
+
+    private int findEdge(BaseGraph graph, int from, int to) {
+        EdgeIterator iterator = graph.createEdgeExplorer().setBaseNode(from);
+        while (iterator.next()) {
+            if (iterator.getAdjNode() == to) {
+                return iterator.getEdge();
+            }
+        }
+        throw new AssertionError("Edge not found: " + from + " -> " + to);
+    }
+
+    private record TestGraph(BaseGraph graph, EncodingManager encodingManager,
+                             OSMParsers osmParsers) {
+    }
+}

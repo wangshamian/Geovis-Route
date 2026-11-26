@@ -250,7 +250,7 @@
   }
   .panel-tabs {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(3, 1fr);
     padding: 10px 12px 0;
     border-bottom: 1px solid var(--line);
   }
@@ -495,6 +495,160 @@
   }
   .create-summary { flex: 1; color: var(--muted); font-size: 11px; line-height: 1.35; }
   .create-summary strong { color: var(--ink); font-size: 12px; }
+
+  .build-pane { padding-bottom: 0; }
+  .profile-picker {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+  }
+  .profile-option {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 34px;
+    padding: 0 10px;
+    border: 1px solid var(--line-strong);
+    border-radius: 6px;
+    background: #fff;
+    color: #475467;
+    cursor: pointer;
+    font-size: 11px;
+  }
+  .profile-option:has(input:checked) {
+    border-color: #9db9f8;
+    background: var(--surface-tint);
+    color: var(--blue-dark);
+    font-weight: 650;
+  }
+  .profile-option input { width: 14px; height: 14px; accent-color: var(--blue); }
+  .profile-option-copy { display: grid; gap: 1px; text-align: left; }
+  .profile-option-copy strong { font-size: 11px; font-weight: 680; }
+  .profile-option-copy small { color: var(--muted); font-size: 9px; font-weight: 500; }
+  .build-sources { display: grid; gap: 12px; margin-bottom: 12px; }
+  .build-source {
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    overflow: hidden;
+    background: #fff;
+  }
+  .build-source.disabled { opacity: .68; }
+  .build-source-head {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 9px 10px;
+    background: #f8fafc;
+    border-bottom: 1px solid var(--line);
+  }
+  .format-badge {
+    padding: 2px 7px;
+    border-radius: 4px;
+    background: #e9eef6;
+    color: #344054;
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: .04em;
+    white-space: nowrap;
+  }
+  .source-switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--muted);
+    font-size: 10px;
+  }
+  .source-switch input { accent-color: var(--blue); }
+  .build-source-body { padding: 11px; display: grid; gap: 10px; }
+  .build-drop {
+    min-height: 72px;
+    padding: 11px 12px;
+    border: 1px dashed #b8c3d2;
+    border-radius: 6px;
+    background: #fbfcfe;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .build-drop:hover,
+  .build-drop.dragover { border-color: var(--blue); background: #f6f9ff; }
+  .build-drop.has-file { border-style: solid; border-color: #b9d6c8; background: #f7fcf9; color: var(--ink); }
+  .build-drop.compact { min-height: 54px; padding: 8px 10px; }
+  .build-drop-icon {
+    width: 32px;
+    height: 32px;
+    flex: 0 0 auto;
+    border-radius: 6px;
+    background: #eef2f7;
+    display: grid;
+    place-items: center;
+  }
+  .build-drop.has-file .build-drop-icon { background: var(--green-soft); color: var(--green); }
+  .build-drop-copy { min-width: 0; display: grid; gap: 2px; }
+  .build-drop-copy strong {
+    font-size: 11px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .build-drop-copy span { font-size: 10px; color: var(--muted); }
+  .build-source-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, .8fr);
+    gap: 9px;
+  }
+  .build-source-grid.one-column { grid-template-columns: 1fr; }
+  .source-field input[readonly] { background: #f8fafc; color: var(--muted); }
+  .path-help { color: var(--muted); font-size: 10px; line-height: 1.4; }
+  .advanced-source {
+    border-top: 1px solid #edf0f4;
+    padding-top: 9px;
+  }
+  .advanced-source summary {
+    cursor: pointer;
+    color: #475467;
+    font-size: 11px;
+    font-weight: 650;
+    user-select: none;
+  }
+  .advanced-source[open] summary { margin-bottom: 9px; }
+  .build-status {
+    border: 1px solid var(--line);
+    border-left: 4px solid #98a2b3;
+    border-radius: 6px;
+    padding: 10px 11px;
+    background: #f8fafc;
+  }
+  .build-status[data-state="BUILDING"] { border-left-color: var(--amber); background: var(--amber-soft); }
+  .build-status[data-state="READY"] { border-left-color: var(--green); background: var(--green-soft); }
+  .build-status[data-state="FAILED"] { border-left-color: var(--red); background: var(--red-soft); }
+  .build-status strong { display: block; font-size: 12px; margin-bottom: 3px; }
+  .build-status span { color: var(--muted); font-size: 11px; line-height: 1.45; }
+  .validation-list { display: grid; gap: 5px; margin-top: 9px; }
+  .validation-item {
+    padding: 6px 8px;
+    border-radius: 5px;
+    background: #fff;
+    color: #475467;
+    font-size: 10px;
+    line-height: 1.4;
+  }
+  .validation-item.error { color: var(--red); }
+  .validation-item.warning { color: #7a4b08; }
+  .build-footer-actions { display: flex; gap: 8px; }
+  .build-spinner {
+    width: 13px;
+    height: 13px;
+    border: 2px solid currentColor;
+    border-right-color: transparent;
+    border-radius: 50%;
+    animation: spin .7s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
 
   .history-pane { padding: 16px 14px 22px; }
   .history-toolbar {
@@ -974,7 +1128,7 @@
     .active-banner { max-width: calc(100% - 370px); }
   }
   @media (max-width: 920px) {
-    body { overflow: auto; }
+    body { overflow: auto; overflow-x: hidden; }
     .app-shell { height: auto; min-height: 100dvh; grid-template-rows: auto auto; }
     .topbar {
       position: sticky;
@@ -1006,6 +1160,7 @@
     .map-toolbar { left: 12px; top: 12px; }
   }
   @media (max-width: 600px) {
+    [data-tooltip]::after { display: none; }
     .topbar { padding: 9px 12px; }
     .brand-mark { width: 31px; height: 31px; }
     .brand-copy strong { font-size: 14px; }
@@ -1017,7 +1172,11 @@
     .form-section { padding: 16px 14px 0; }
     .history-pane { padding: 14px 10px 20px; }
     .source-grid { grid-template-columns: 1fr; }
+    .build-source-grid { grid-template-columns: 1fr; }
     .create-footer { padding: 12px 14px; }
+    .build-pane .create-footer { flex-wrap: wrap; }
+    .build-footer-actions { width: 100%; }
+    .build-footer-actions button { flex: 1; padding: 0 8px; }
     .map-stage { height: 62vh; min-height: 420px; }
     .map-toolbar select { min-width: 120px; max-width: 150px; }
     .map-legend { display: none; }
@@ -1071,6 +1230,10 @@
           <i data-lucide="history"></i>
           版本历史
         </button>
+        <button class="panel-tab" data-pane="build" role="tab" aria-selected="false">
+          <i data-lucide="database"></i>
+          建图数据源
+        </button>
       </div>
 
       <div class="panel-content">
@@ -1123,6 +1286,70 @@
               <span id="version-count" class="version-count">0</span>
             </div>
             <div id="version-list" class="version-list"></div>
+          </div>
+        </div>
+
+        <div id="pane-build" class="pane build-pane" hidden>
+          <div class="form-section">
+            <div class="section-head">
+              <div>
+                <h2>建图 Profile</h2>
+                <p>配置将应用到选中的出行 Profile</p>
+              </div>
+            </div>
+            <div id="build-profiles" class="profile-picker"></div>
+          </div>
+
+          <div class="form-section">
+            <div class="section-head">
+              <div>
+                <h2>建图数据源</h2>
+                <p>OSM 与外部矢量来源按顺序统一导入</p>
+              </div>
+              <button id="add-build-source" class="icon-button" type="button"
+                      data-tooltip="添加数据源" aria-label="添加数据源">
+                <i data-lucide="plus"></i>
+              </button>
+            </div>
+            <div id="build-sources" class="build-sources"></div>
+            <button id="add-build-source-wide" class="add-source-button" type="button">
+              <i data-lucide="plus"></i>
+              添加数据源
+            </button>
+          </div>
+
+          <div class="form-section">
+            <div class="section-head">
+              <div>
+                <h2>建图状态</h2>
+                <p id="build-updated-at">尚未保存配置</p>
+              </div>
+            </div>
+            <div id="build-status" class="build-status" data-state="IDLE">
+              <strong>尚未开始建图</strong>
+              <span>保存并校验后可以开始重建整张路由图。</span>
+            </div>
+            <div id="build-validation" class="validation-list"></div>
+          </div>
+
+          <div class="create-footer">
+            <div id="build-summary" class="create-summary">
+              <strong>0</strong> 个来源已启用
+            </div>
+            <div class="build-footer-actions">
+              <button id="build-validate" class="secondary-button" type="button">
+                <i data-lucide="shield-check"></i>
+                校验
+              </button>
+              <button id="build-save" class="secondary-button" type="button">
+                <i data-lucide="save"></i>
+                保存
+              </button>
+              <button id="build-start" class="primary-button" type="button">
+                <i data-lucide="hammer"></i>
+                开始建图
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -1220,6 +1447,19 @@ const COLORS = {
   overlay: '#d98a17',
   selected: '#2463eb'
 };
+const PROFILE_LABELS = {
+  'driving-car': '驾车',
+  'driving-hgv': '重型货车',
+  'driving-military': '军车',
+  'cycling-regular': '普通骑行',
+  'cycling-mountain': '山地骑行',
+  'cycling-road': '公路骑行',
+  'cycling-electric': '电动自行车',
+  'foot-walking': '步行',
+  'foot-hiking': '徒步',
+  wheelchair: '轮椅',
+  'public-transport': '公共交通'
+};
 
 const state = {
   networks: [],
@@ -1229,6 +1469,14 @@ const state = {
   selected: null,
   sources: [],
   sourceSequence: 0,
+  buildPlan: null,
+  buildProfiles: [],
+  buildSources: [],
+  buildSourceSequence: 0,
+  buildStatus: null,
+  buildValidation: null,
+  buildPolling: null,
+  buildBusy: false,
   busy: false,
   viewer: null,
   previewEntities: [],
@@ -1246,6 +1494,15 @@ const els = {
   sources: document.getElementById('sources'),
   createSummary: document.getElementById('create-summary'),
   createVersion: document.getElementById('create-version'),
+  buildProfiles: document.getElementById('build-profiles'),
+  buildSources: document.getElementById('build-sources'),
+  buildSummary: document.getElementById('build-summary'),
+  buildStatus: document.getElementById('build-status'),
+  buildValidation: document.getElementById('build-validation'),
+  buildUpdatedAt: document.getElementById('build-updated-at'),
+  buildValidate: document.getElementById('build-validate'),
+  buildSave: document.getElementById('build-save'),
+  buildStart: document.getElementById('build-start'),
   versionList: document.getElementById('version-list'),
   versionCount: document.getElementById('version-count'),
   inspector: document.getElementById('inspector'),
@@ -1261,6 +1518,7 @@ const els = {
   confirmDialog: document.getElementById('confirm-dialog'),
   confirmTitle: document.getElementById('confirm-title'),
   confirmMessage: document.getElementById('confirm-message'),
+  confirmCancel: document.getElementById('confirm-cancel'),
   confirmAccept: document.getElementById('confirm-accept'),
   basemapSelect: document.getElementById('basemap-select')
 };
@@ -1321,6 +1579,9 @@ function setBusy(value, text = '处理中') {
     el.disabled = value || el.dataset.disabledByState === 'true';
   });
   els.createVersion.disabled = value;
+  [els.buildValidate, els.buildSave, els.buildStart].forEach(button => {
+    button.disabled = value || state.buildBusy;
+  });
 }
 
 function toast(message, type = 'info') {
@@ -1456,6 +1717,460 @@ function parseTagText(value) {
     tags[pair.slice(0, separator).trim()] = pair.slice(separator + 1).trim();
   });
   return tags;
+}
+
+function newBuildSource(format = 'geopackage') {
+  state.buildSourceSequence++;
+  const id = window.crypto?.randomUUID
+    ? window.crypto.randomUUID()
+    : `build-source-${Date.now()}-${state.buildSourceSequence}`;
+  return {
+    id,
+    name: `新数据源 ${state.buildSourceSequence}`,
+    format,
+    file: '',
+    layer: '',
+    nodes_file: '',
+    turn_restrictions_file: '',
+    mode: 'add',
+    enabled: true,
+    snap_radius: 25,
+    endpoint_snap_tolerance: 1,
+    intersection_tolerance: 1,
+    split_intersections: true,
+    match_tolerance: 10,
+    road_class_column: '',
+    speed_column: '',
+    direction_column: '',
+    access_column: '',
+    name_column: '',
+    tags: {},
+    property_mapping: {}
+  };
+}
+
+function buildFormatLabel(format) {
+  return {
+    osm: 'OSM',
+    shapefile: 'SHP',
+    geojson: 'GeoJSON',
+    geopackage: 'GPKG',
+    csv: 'CSV'
+  }[format] || 'DATA';
+}
+
+function buildSourceKey(source) {
+  return source.id || source.key;
+}
+
+function normalizeBuildSource(source) {
+  const base = newBuildSource(source?.format || 'geopackage');
+  return {
+    ...base,
+    ...source,
+    id: source?.id || source?.key || base.id,
+    enabled: source?.enabled !== false,
+    tags: source?.tags || {},
+    property_mapping: source?.property_mapping || {}
+  };
+}
+
+function renderBuildProfiles() {
+  const selected = new Set(state.buildPlan?.profiles || []);
+  els.buildProfiles.innerHTML = state.buildProfiles.map(profile => `
+    <label class="profile-option" title="${escapeHtml(profile)}">
+      <input type="checkbox" data-build-profile="${escapeHtml(profile)}"
+             ${selected.has(profile) ? 'checked' : ''} />
+      <span class="profile-option-copy">
+        <strong>${escapeHtml(PROFILE_LABELS[profile] || profile)}</strong>
+        <small>${escapeHtml(profile)}</small>
+      </span>
+    </label>
+  `).join('') || '<span class="path-help">未读取到可用 Profile</span>';
+}
+
+function renderBuildSources() {
+  if (!state.buildSources.length) {
+    state.buildSources.push(newBuildSource());
+  }
+  els.buildSources.innerHTML = state.buildSources.map((source, index) => {
+    const key = buildSourceKey(source);
+    const isOsm = source.format === 'osm';
+    const isCsv = source.format === 'csv';
+    const usesLayer = source.format === 'shapefile' || source.format === 'geopackage';
+    const sourceFileName = source.file ? source.file.split(/[\\/]/).pop() : '';
+    const nodesFileName = source.nodes_file ? source.nodes_file.split(/[\\/]/).pop() : '';
+    const restrictionsFileName = source.turn_restrictions_file
+      ? source.turn_restrictions_file.split(/[\\/]/).pop() : '';
+    const tagText = Object.entries(source.tags || {})
+      .map(([name, value]) => `${name}=${value}`).join(',');
+    const mappingText = Object.entries(source.property_mapping || {})
+      .map(([name, value]) => `${name}=${value}`).join(',');
+    return `
+      <article class="build-source ${source.enabled === false ? 'disabled' : ''}" data-build-source="${key}">
+        <div class="build-source-head">
+          <span class="source-index">${index + 1}</span>
+          <span class="format-badge">${buildFormatLabel(source.format)}</span>
+          <span class="source-title">${escapeHtml(source.name || source.file || '未命名数据源')}</span>
+          <label class="source-switch">
+            <input type="checkbox" data-build-enabled="${key}" ${source.enabled !== false ? 'checked' : ''} />
+            启用
+          </label>
+          <button class="icon-button" type="button" data-remove-build-source="${key}"
+                  data-tooltip="移除数据源" aria-label="移除数据源">
+            ${icon('trash-2')}
+          </button>
+        </div>
+        <div class="build-source-body">
+          <div class="build-source-grid">
+            <div class="source-field">
+              <label>格式</label>
+              <select data-build-field="format" data-build-key="${key}">
+                <option value="osm" ${source.format === 'osm' ? 'selected' : ''}>OSM / PBF</option>
+                <option value="shapefile" ${source.format === 'shapefile' ? 'selected' : ''}>Shapefile</option>
+                <option value="geojson" ${source.format === 'geojson' ? 'selected' : ''}>GeoJSON</option>
+                <option value="geopackage" ${source.format === 'geopackage' ? 'selected' : ''}>GeoPackage</option>
+                <option value="csv" ${source.format === 'csv' ? 'selected' : ''}>CSV</option>
+              </select>
+            </div>
+            <div class="source-field">
+              <label>名称</label>
+              <input type="text" data-build-field="name" data-build-key="${key}"
+                     value="${escapeHtml(source.name)}" />
+            </div>
+          </div>
+          <label class="build-drop ${sourceFileName ? 'has-file' : ''}" data-build-drop
+                 data-build-drop-key="${key}" data-build-drop-role="data">
+            <input type="file" data-build-upload="${key}" data-build-upload-role="data" hidden multiple />
+            <span class="build-drop-icon">${icon(sourceFileName ? 'file-check-2' : 'upload-cloud')}</span>
+            <span class="build-drop-copy">
+              <strong>${sourceFileName ? escapeHtml(sourceFileName) : '拖拽数据文件到此处'}</strong>
+              <span>${sourceFileName ? escapeHtml(source.file) : '支持 OSM/PBF、SHP 及其附属文件、GeoJSON、GPKG、CSV'}</span>
+            </span>
+          </label>
+          ${usesLayer ? `
+            <div class="build-source-grid one-column">
+              <div class="source-field">
+                <label>${source.format === 'geopackage' ? 'GeoPackage 图层' : 'Shapefile 图层名（可选）'}</label>
+                <input type="text" data-build-field="layer" data-build-key="${key}"
+                       value="${escapeHtml(source.layer)}" placeholder="roads" />
+              </div>
+            </div>
+          ` : ''}
+          ${isCsv ? `
+            <div class="build-source-grid">
+              <label class="build-drop compact ${nodesFileName ? 'has-file' : ''}" data-build-drop
+                     data-build-drop-key="${key}" data-build-drop-role="nodes">
+                <input type="file" data-build-upload="${key}" data-build-upload-role="nodes" hidden />
+                <span class="build-drop-icon">${icon(nodesFileName ? 'file-check-2' : 'upload')}</span>
+                <span class="build-drop-copy">
+                  <strong>${nodesFileName ? escapeHtml(nodesFileName) : '拖拽节点 CSV'}</strong>
+                  <span>${nodesFileName ? escapeHtml(source.nodes_file) : 'node_id、lon、lat'}</span>
+                </span>
+              </label>
+              <label class="build-drop compact ${restrictionsFileName ? 'has-file' : ''}" data-build-drop
+                     data-build-drop-key="${key}" data-build-drop-role="turn_restrictions">
+                <input type="file" data-build-upload="${key}" data-build-upload-role="turn_restrictions" hidden />
+                <span class="build-drop-icon">${icon(restrictionsFileName ? 'file-check-2' : 'upload')}</span>
+                <span class="build-drop-copy">
+                  <strong>${restrictionsFileName ? escapeHtml(restrictionsFileName) : '拖拽转向限制 CSV'}</strong>
+                  <span>${restrictionsFileName ? escapeHtml(source.turn_restrictions_file) : '可选 from、via、to、restriction'}</span>
+                </span>
+              </label>
+            </div>
+          ` : ''}
+          ${!isOsm ? `
+            <div class="build-source-grid">
+              <div class="source-field">
+                <label>导入模式</label>
+                <div class="segmented">
+                  <button type="button" data-build-mode="${key}" data-mode="add"
+                          class="${source.mode !== 'overlay' ? 'active' : ''}">add</button>
+                  <button type="button" data-build-mode="${key}" data-mode="overlay"
+                          class="${source.mode === 'overlay' ? 'active' : ''}">overlay</button>
+                </div>
+              </div>
+              <div class="source-field">
+                <label>${source.mode === 'overlay' ? '匹配容差（米）' : '已有节点吸附（米）'}</label>
+                <input type="number" min="0" step="0.5"
+                       data-build-field="${source.mode === 'overlay' ? 'match_tolerance' : 'snap_radius'}"
+                       data-build-key="${key}"
+                       value="${escapeHtml(source.mode === 'overlay' ? source.match_tolerance : source.snap_radius)}" />
+              </div>
+            </div>
+            <div class="build-source-grid">
+              <div class="source-field">
+                <label>端点聚类（米）</label>
+                <input type="number" min="0" step="0.1" data-build-field="endpoint_snap_tolerance"
+                       data-build-key="${key}" value="${escapeHtml(source.endpoint_snap_tolerance)}" />
+              </div>
+              <div class="source-field">
+                <label>交叉容差（米）</label>
+                <input type="number" min="0" step="0.1" data-build-field="intersection_tolerance"
+                       data-build-key="${key}" value="${escapeHtml(source.intersection_tolerance)}" />
+              </div>
+            </div>
+            <details class="advanced-source">
+              <summary>字段与标签映射</summary>
+              <div class="build-source-grid">
+                <div class="source-field">
+                  <label>道路等级列</label>
+                  <input type="text" data-build-field="road_class_column" data-build-key="${key}"
+                         value="${escapeHtml(source.road_class_column)}" placeholder="road_class" />
+                </div>
+                <div class="source-field">
+                  <label>速度列</label>
+                  <input type="text" data-build-field="speed_column" data-build-key="${key}"
+                         value="${escapeHtml(source.speed_column)}" placeholder="speed_kph" />
+                </div>
+                <div class="source-field">
+                  <label>单双向列</label>
+                  <input type="text" data-build-field="direction_column" data-build-key="${key}"
+                         value="${escapeHtml(source.direction_column)}" placeholder="direction" />
+                </div>
+                <div class="source-field">
+                  <label>通行权限列</label>
+                  <input type="text" data-build-field="access_column" data-build-key="${key}"
+                         value="${escapeHtml(source.access_column)}" placeholder="access" />
+                </div>
+                <div class="source-field">
+                  <label>名称列</label>
+                  <input type="text" data-build-field="name_column" data-build-key="${key}"
+                         value="${escapeHtml(source.name_column)}" placeholder="name" />
+                </div>
+              </div>
+              <div class="source-field">
+                <label>默认 OSM 标签</label>
+                <input type="text" data-build-map="tags" data-build-key="${key}"
+                       value="${escapeHtml(tagText)}" placeholder="highway=residential,access=yes" />
+              </div>
+              <div class="source-field">
+                <label>属性名映射</label>
+                <input type="text" data-build-map="property_mapping" data-build-key="${key}"
+                       value="${escapeHtml(mappingText)}" placeholder="road_type=highway,bike_access=bicycle" />
+              </div>
+            </details>
+          ` : `
+            <div class="source-note">OSM 使用原生解析器导入；可添加多个 OSM，并与外部矢量来源按当前顺序组合成同一张图。</div>
+          `}
+        </div>
+      </article>
+    `;
+  }).join('');
+  updateBuildSummary();
+  refreshIcons(els.buildSources);
+}
+
+function updateBuildSummary() {
+  const selected = state.buildSources.filter(source => source.enabled !== false).length;
+  const profiles = state.buildPlan?.profiles?.length || 0;
+  els.buildSummary.innerHTML = `<strong>${selected}</strong> 个来源 · <strong>${profiles}</strong> 个 Profile`;
+}
+
+function renderBuildStatus() {
+  const status = state.buildStatus || state.buildPlan?.status || { state: 'IDLE', message: '尚未开始建图' };
+  els.buildStatus.dataset.state = status.state || 'IDLE';
+  const busy = status.state === 'BUILDING';
+  const labels = {
+    IDLE: '尚未开始建图',
+    BUILDING: '正在建图',
+    READY: '建图完成',
+    FAILED: '建图失败'
+  };
+  els.buildStatus.innerHTML = `
+    <strong>${busy ? '<span class="build-spinner"></span> ' : ''}${labels[status.state] || status.state}</strong>
+    <span>${escapeHtml(status.message || '')}</span>
+  `;
+  const issues = [
+    ...(state.buildValidation?.errors || []).map(issue => ({ ...issue, level: 'error' })),
+    ...(state.buildValidation?.warnings || []).map(issue => ({ ...issue, level: 'warning' }))
+  ];
+  els.buildValidation.innerHTML = issues.map(issue => `
+    <div class="validation-item ${issue.level}">${escapeHtml(issue.message)}</div>
+  `).join('');
+  els.buildUpdatedAt.textContent = state.buildPlan?.updated_at
+    ? `最近保存 ${formatDate(state.buildPlan.updated_at)}`
+    : '尚未保存配置';
+  state.buildBusy = busy;
+  [els.buildValidate, els.buildSave, els.buildStart].forEach(button => {
+    button.disabled = busy || state.busy;
+  });
+  if (!busy) els.buildStart.innerHTML = `${icon('hammer')}开始建图`;
+  else els.buildStart.innerHTML = `<span class="build-spinner"></span>建图中`;
+  refreshIcons(els.buildStatus);
+  refreshIcons(els.buildStart);
+}
+
+function collectBuildPlan() {
+  const profiles = state.buildPlan?.profiles || [];
+  return {
+    version: 1,
+    profiles: [...profiles],
+    sources: state.buildSources.map(source => {
+      const output = { ...source };
+      ['snap_radius', 'endpoint_snap_tolerance', 'intersection_tolerance', 'match_tolerance']
+        .forEach(field => {
+          if (output[field] !== '' && output[field] != null) output[field] = Number(output[field]);
+        });
+      return output;
+    })
+  };
+}
+
+function fileNameFromPath(value) {
+  return String(value || '').split(/[\\/]/).filter(Boolean).pop() || '';
+}
+
+async function collectDroppedFiles(dataTransfer) {
+  const entries = Array.from(dataTransfer.items || [])
+    .map(item => item.webkitGetAsEntry?.())
+    .filter(Boolean);
+  if (!entries.length) return Array.from(dataTransfer.files || []);
+  const files = [];
+  const readEntry = async entry => {
+    if (entry.isFile) {
+      const file = await new Promise((resolve, reject) => entry.file(resolve, reject));
+      files.push(file);
+      return;
+    }
+    if (entry.isDirectory) {
+      const reader = entry.createReader();
+      while (true) {
+        const children = await new Promise((resolve, reject) => reader.readEntries(resolve, reject));
+        if (!children.length) break;
+        for (const child of children) await readEntry(child);
+      }
+    }
+  };
+  for (const entry of entries) await readEntry(entry);
+  return files;
+}
+
+async function uploadBuildFiles(sourceKey, role, files) {
+  if (!files.length) return;
+  const source = state.buildSources.find(item => buildSourceKey(item) === sourceKey);
+  if (!source) return;
+  const formData = new FormData();
+  files.forEach(file => formData.append('files', file, file.name));
+  const result = await api(`/build-sources/upload?role=${encodeURIComponent(role)}`, {
+    method: 'POST',
+    body: formData
+  });
+  if (role === 'data') {
+    source.file = result.primaryFile;
+    if (result.format) source.format = result.format;
+    source.name = fileNameFromPath(result.primaryFile) || source.name;
+  } else if (role === 'nodes') {
+    source.nodes_file = result.nodesFile;
+  } else if (role === 'turn_restrictions') {
+    source.turn_restrictions_file = result.turnRestrictionsFile;
+  }
+  renderBuildSources();
+  toast(`${files.length} 个文件已上传`, 'success');
+}
+
+async function loadBuildState() {
+  const data = await api('/build-sources');
+  state.buildProfiles = data.profiles || [];
+  state.buildPlan = data.plan || { version: 1, profiles: [], sources: [] };
+  state.buildSources = (state.buildPlan.sources || []).map(normalizeBuildSource);
+  state.buildValidation = data.validation || null;
+  state.buildStatus = data.status || state.buildPlan.status || null;
+  if (!state.buildSources.length) {
+    state.buildSources = [newBuildSource('osm'), newBuildSource('geopackage')];
+  }
+  renderBuildProfiles();
+  renderBuildSources();
+  renderBuildStatus();
+  if (state.buildStatus?.state === 'BUILDING') startBuildPolling();
+}
+
+async function validateBuildPlan(showToast = true) {
+  const plan = collectBuildPlan();
+  const validation = await api('/build-sources/validate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(plan)
+  });
+  state.buildValidation = validation;
+  renderBuildStatus();
+  if (showToast) {
+    toast(validation.valid ? '建图数据源校验通过' : `发现 ${validation.errors?.length || 0} 个错误`,
+      validation.valid ? 'success' : 'warning');
+  }
+  return validation;
+}
+
+async function saveBuildPlan(showToast = true) {
+  const plan = collectBuildPlan();
+  const response = await api('/build-sources', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(plan)
+  });
+  state.buildPlan = response.plan;
+  state.buildProfiles = response.profiles || state.buildProfiles;
+  state.buildSources = (response.plan.sources || []).map(normalizeBuildSource);
+  state.buildValidation = response.validation;
+  state.buildStatus = response.plan.status;
+  renderBuildProfiles();
+  renderBuildSources();
+  renderBuildStatus();
+  if (showToast) toast('建图数据源配置已保存', 'success');
+  return response.plan;
+}
+
+async function startBuild() {
+  const confirmed = await askConfirm({
+    title: '重建整张路由图',
+    message: '建图期间路径规划、矩阵、等时圈等接口会暂时返回 503。是否继续？',
+    acceptText: '开始建图'
+  });
+  if (!confirmed) return;
+  try {
+    await saveBuildPlan(false);
+    const response = await api('/build-sources/build', { method: 'POST' });
+    state.buildStatus = response.status;
+    state.buildPlan = response.plan;
+    renderBuildStatus();
+    startBuildPolling();
+    toast('建图任务已启动', 'success');
+  } catch (error) {
+    toast(error.message || String(error), 'error');
+  }
+}
+
+function startBuildPolling() {
+  stopBuildPolling();
+  state.buildPolling = window.setInterval(async () => {
+    try {
+      const data = await api('/build-sources');
+      state.buildPlan = data.plan;
+      state.buildStatus = data.status || data.plan?.status;
+      state.buildValidation = data.validation;
+      renderBuildStatus();
+      if (!['BUILDING'].includes(state.buildStatus?.state)) {
+        stopBuildPolling();
+        if (state.buildStatus?.state === 'READY') {
+          toast('路由图重建完成', 'success');
+          await loadNetworks();
+          await loadNetwork();
+        } else if (state.buildStatus?.state === 'FAILED') {
+          toast(`建图失败：${state.buildStatus.message}`, 'error');
+        }
+      }
+    } catch (error) {
+      stopBuildPolling();
+      toast(`读取建图状态失败：${error.message}`, 'error');
+    }
+  }, 2500);
+}
+
+function stopBuildPolling() {
+  if (state.buildPolling) {
+    window.clearInterval(state.buildPolling);
+    state.buildPolling = null;
+  }
 }
 
 async function handleSourceFileChange(sourceKey, file) {
@@ -1885,7 +2600,13 @@ function switchPane(pane) {
   });
   document.getElementById('pane-create').hidden = pane !== 'create';
   document.getElementById('pane-versions').hidden = pane !== 'versions';
+  document.getElementById('pane-build').hidden = pane !== 'build';
   if (pane === 'versions' && state.selected) renderInspector();
+  if (pane === 'build') {
+    renderBuildProfiles();
+    renderBuildSources();
+    renderBuildStatus();
+  }
 }
 
 async function loadNetworks() {
@@ -2130,6 +2851,7 @@ document.getElementById('refresh').addEventListener('click', async () => {
   try {
     await loadNetworks();
     await loadNetwork();
+    await loadBuildState();
     toast('已刷新', 'success');
   } catch (error) {
     toast(error.message || String(error), 'error');
@@ -2144,6 +2866,154 @@ document.getElementById('add-source-wide').addEventListener('click', () => {
   state.sources.push(newSource());
   renderSources();
 });
+
+document.getElementById('add-build-source').addEventListener('click', () => {
+  state.buildSources.push(newBuildSource());
+  renderBuildSources();
+});
+document.getElementById('add-build-source-wide').addEventListener('click', () => {
+  state.buildSources.push(newBuildSource());
+  renderBuildSources();
+});
+
+els.buildProfiles.addEventListener('change', event => {
+  const checkbox = event.target.closest('[data-build-profile]');
+  if (!checkbox || !state.buildPlan) return;
+  const profile = checkbox.dataset.buildProfile;
+  const profiles = new Set(state.buildPlan.profiles || []);
+  if (checkbox.checked) profiles.add(profile);
+  else profiles.delete(profile);
+  state.buildPlan.profiles = [...profiles];
+  updateBuildSummary();
+  renderBuildStatus();
+});
+
+els.buildSources.addEventListener('change', event => {
+  const upload = event.target.closest('[data-build-upload]');
+  if (upload) {
+    uploadBuildFiles(
+      upload.dataset.buildUpload,
+      upload.dataset.buildUploadRole,
+      Array.from(upload.files || [])
+    ).catch(error => toast(error.message || String(error), 'error'));
+    return;
+  }
+  const enabled = event.target.closest('[data-build-enabled]');
+  if (enabled) {
+    const source = state.buildSources.find(item => buildSourceKey(item) === enabled.dataset.buildEnabled);
+    if (source) {
+      source.enabled = enabled.checked;
+      renderBuildSources();
+    }
+    return;
+  }
+  const field = event.target.closest('[data-build-field]');
+  if (field) {
+    const source = state.buildSources.find(item => buildSourceKey(item) === field.dataset.buildKey);
+    if (!source) return;
+    source[field.dataset.buildField] = field.value;
+    if (field.dataset.buildField === 'format') {
+      source.format = field.value;
+      renderBuildSources();
+    }
+  }
+});
+
+els.buildSources.addEventListener('dragover', event => {
+  const drop = event.target.closest('[data-build-drop]');
+  if (!drop) return;
+  event.preventDefault();
+  drop.classList.add('dragover');
+});
+
+els.buildSources.addEventListener('dragleave', event => {
+  const drop = event.target.closest('[data-build-drop]');
+  if (drop) drop.classList.remove('dragover');
+});
+
+els.buildSources.addEventListener('drop', async event => {
+  const drop = event.target.closest('[data-build-drop]');
+  if (!drop) return;
+  event.preventDefault();
+  drop.classList.remove('dragover');
+  try {
+    const files = await collectDroppedFiles(event.dataTransfer);
+    await uploadBuildFiles(
+      drop.dataset.buildDropKey,
+      drop.dataset.buildDropRole,
+      files
+    );
+  } catch (error) {
+    toast(error.message || String(error), 'error');
+  }
+});
+
+els.buildSources.addEventListener('input', event => {
+  const field = event.target.closest('[data-build-field]');
+  if (field) {
+    const source = state.buildSources.find(item => buildSourceKey(item) === field.dataset.buildKey);
+    if (!source) return;
+    source[field.dataset.buildField] = field.value;
+    if (field.dataset.buildField === 'file' && source.name.startsWith('新数据源')) {
+      const segments = field.value.split(/[\\/]/).filter(Boolean);
+      if (segments.length) {
+        source.name = segments[segments.length - 1];
+        const nameInput = els.buildSources.querySelector(
+          `[data-build-field="name"][data-build-key="${CSS.escape(buildSourceKey(source))}"]`);
+        if (nameInput) nameInput.value = source.name;
+      }
+    }
+    return;
+  }
+  const mapped = event.target.closest('[data-build-map]');
+  if (mapped) {
+    const source = state.buildSources.find(item => buildSourceKey(item) === mapped.dataset.buildKey);
+    if (source) source[mapped.dataset.buildMap] = parseTagText(mapped.value);
+  }
+});
+
+els.buildSources.addEventListener('click', event => {
+  const modeButton = event.target.closest('[data-build-mode]');
+  if (modeButton) {
+    const source = state.buildSources.find(item => buildSourceKey(item) === modeButton.dataset.buildMode);
+    if (source) {
+      source.mode = modeButton.dataset.mode;
+      renderBuildSources();
+    }
+    return;
+  }
+  const removeButton = event.target.closest('[data-remove-build-source]');
+  if (removeButton) {
+    state.buildSources = state.buildSources.filter(
+      item => buildSourceKey(item) !== removeButton.dataset.removeBuildSource);
+    if (!state.buildSources.length) state.buildSources.push(newBuildSource());
+    renderBuildSources();
+  }
+});
+
+els.buildValidate.addEventListener('click', async () => {
+  try {
+    setBusy(true, '校验建图数据源');
+    await validateBuildPlan();
+  } catch (error) {
+    toast(error.message || String(error), 'error');
+  } finally {
+    setBusy(false);
+  }
+});
+
+els.buildSave.addEventListener('click', async () => {
+  try {
+    setBusy(true, '保存建图数据源');
+    await saveBuildPlan();
+  } catch (error) {
+    toast(error.message || String(error), 'error');
+  } finally {
+    setBusy(false);
+  }
+});
+
+els.buildStart.addEventListener('click', startBuild);
 
 els.sources.addEventListener('change', event => {
   const fileInput = event.target.closest('[data-file-source]');
@@ -2232,6 +3102,7 @@ async function init() {
   try {
     await loadNetworks();
     await loadNetwork();
+    await loadBuildState();
   } catch (error) {
     toast(`读取路网失败：${error.message}`, 'error');
   }

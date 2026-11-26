@@ -58,7 +58,11 @@ public class GRGraphHopperConfig extends GraphHopperConfig {
     public static GRGraphHopperConfig createGHSettings(ProfileProperties profile, EngineProperties engineConfig, String graphLocation) {
         GRGraphHopperConfig ghConfig = new GRGraphHopperConfig();
         ghConfig.putObject("graph.dataaccess", engineConfig.getGraphsDataAccess().toString());
-        ghConfig.putObject("datareader.file", Optional.ofNullable(profile).map(ProfileProperties::getBuild).map(BuildProperties::getSourceFile).map(Path::toString).orElse(null));
+        Optional.ofNullable(profile)
+                .map(ProfileProperties::getBuild)
+                .map(BuildProperties::getSourceFile)
+                .map(Path::toString)
+                .ifPresent(path -> ghConfig.putObject("datareader.file", path));
         ghConfig.putObject("graph.bytes_for_flags", profile.getBuild().getEncoderFlagsSize());
         ghConfig.putObject("graph.location", graphLocation);
         // GraphHopper 11 要求显式设置该选项，空值表示“不跳过任何 highway 类型”。
