@@ -7,6 +7,7 @@ import com.graphhopper.routing.ev.EncodedValue;
 import com.graphhopper.routing.ev.TurnRestriction;
 import com.graphhopper.routing.util.EncodingManager;
 import com.graphhopper.routing.util.OSMParsers;
+import com.graphhopper.search.KVStorage;
 import com.graphhopper.storage.BaseGraph;
 import com.graphhopper.storage.RAMDirectory;
 import com.graphhopper.util.EdgeExplorer;
@@ -19,8 +20,10 @@ import org.junit.jupiter.api.io.TempDir;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -258,6 +261,120 @@ class CustomRoadNetworkImporterTest {
             assertThat(graph.getTurnCostStorage().get(restrictionEncodedValue, ab, b, bc)).isTrue();
         } finally {
             graph.close();
+        }
+    }
+
+    @Test
+    void shouldPreferStableRoadIdOverNearbyGeometry(@TempDir Path tempDir) throws Exception {
+        Path file = tempDir.resolve("overlay.geojson");
+        Files.writeString(file, """
+                {
+                  "type": "Feature",
+                  "properties": {"road_id": "ROAD-A", "maxheight": "3.5"},
+                  "geometry": {
+                    "type": "LineString",
+                    "coordinates": [[120.50, 23.50], [120.51, 23.51]]
+                  }
+                }
+                """);
+
+        TestGraph testGraph = graph();
+        int from = 0;
+        int to = 1;
+        testGraph.graph().getNodeAccess().setNode(from, 23.10, 120.10);
+        testGraph.graph().getNodeAccess().setNode(to, 23.20, 120.20);
+        testGraph.graph().edge(from, to)
+                .setDistance(1000)
+                .setKeyValues(Map.of(
+                        ExternalRoadSourceReader.ROAD_ID_TAG,
+                        new KVStorage.KValue("ROAD-A")));
+        try {
+            CustomRoadNetworkProperties config = config(file);
+            config.setMode("overlay");
+            config.setMatchStrategy("stable_id_then_geometry");
+            config.setStableIdColumn("road_id");
+            config.setMatchTolerance(5d);
+            config.setMinMatchCoverage(0.9);
+
+            CustomRoadNetworkImporter.OverlayPreview preview =
+                    new CustomRoadNetworkImporter(testGraph.graph(), testGraph.encodingManager(),
+                            testGraph.osmParsers()).previewOverlay(config);
+
+            assertThat(preview.getMatchedFeatures()).isEqualTo(1);
+            assertThat(preview.getMatchedEdges()).isEqualTo(1);
+            assertThat(preview.getUnmatchedFeatures()).isZero();
+        } finally {
+            testGraph.graph().close();
+        }
+    }
+
+    @Test
+    void shouldReportOverlayFeaturesOutsideCoverageThreshold(@TempDir Path tempDir) throws Exception {
+        Path file = tempDir.resolve("overlay.geojson");
+        Files.writeString(file, """
+                {
+                  "type": "Feature",
+                  "properties": {"maxheight": "4.2"},
+                  "geometry": {
+                    "type": "LineString",
+                    "coordinates": [[120.50, 23.50], [120.51, 23.51]]
+                  }
+                }
+                """);
+
+        TestGraph testGraph = graph();
+        int from = 0;
+        int to = 1;
+        testGraph.graph().getNodeAccess().setNode(from, 23.10, 120.10);
+        testGraph.graph().getNodeAccess().setNode(to, 23.20, 120.20);
+        testGraph.graph().edge(from, to).setDistance(1000);
+        try {
+            CustomRoadNetworkProperties config = config(file);
+            config.setMode("overlay");
+            config.setMatchStrategy("geometry");
+            config.setMatchTolerance(5d);
+            config.setMinMatchCoverage(0.5);
+
+            CustomRoadNetworkImporter.OverlayPreview preview =
+                    new CustomRoadNetworkImporter(testGraph.graph(), testGraph.encodingManager(),
+                            testGraph.osmParsers()).previewOverlay(config);
+
+            assertThat(preview.getMatchedFeatures()).isZero();
+            assertThat(preview.getUnmatchedFeatures()).isEqualTo(1);
+        } finally {
+            testGraph.graph().close();
+        }
+    }
+
+    @Test
+    void shouldRejectUnmatchedOverlayFeatureWhenConfigured(@TempDir Path tempDir) throws Exception {
+        Path file = tempDir.resolve("overlay.geojson");
+        Files.writeString(file, """
+                {
+                  "type": "Feature",
+                  "properties": {"maxheight": "4.2"},
+                  "geometry": {
+                    "type": "LineString",
+                    "coordinates": [[120.50, 23.50], [120.51, 23.51]]
+                  }
+                }
+                """);
+
+        TestGraph testGraph = graph();
+        try {
+            CustomRoadNetworkProperties config = config(file);
+            config.setMode("overlay");
+            config.setMatchStrategy("geometry");
+            config.setMatchTolerance(5d);
+            config.setOnUnmatched("error");
+
+            assertThatThrownBy(() -> new CustomRoadNetworkImporter(
+                    testGraph.graph(), testGraph.encodingManager(), testGraph.osmParsers())
+                    .previewOverlay(config))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("on_unmatched=error");
+        } finally {
+            testGraph.graph().close();
         }
     }
 

@@ -46,9 +46,12 @@ public interface RoadAccessProvider {
     }
 
     /**
-     * 公路栅格化结果，三个数组长度均为 rows * cols，速度 0 表示该网格不在公路上。
+     * 公路栅格化结果。
+     * <p>
+     * {@code speedKmh=0} 且 {@code restricted=true} 表示网格有道路，
+     * 但该道路被当前车辆限制拒绝；两者都为空表示网格附近没有公路。
      */
-    record RoadGrid(double[] speedKmh, int[] edgeId, int[] adjNode) {
+    record RoadGrid(double[] speedKmh, int[] edgeId, int[] adjNode, boolean[] restricted) {
     }
 
     /**

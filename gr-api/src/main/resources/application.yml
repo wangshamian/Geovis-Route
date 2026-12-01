@@ -81,6 +81,13 @@ ors:
     # 离线数据目录下的类别栅格与元数据，仅从本地磁盘读取，不访问外网；留空则不启用
     worldcover_image: ./worldcover/worldcover-taiwan.png
     worldcover_meta: ./worldcover/worldcover-taiwan.json
+    # 离线水深栅格（正值为水深，单位米）；留空则不返回 water_depth 数据
+    water_depth_image: ./bathymetry/gebco-taiwan.png
+    water_depth_meta: ./bathymetry/gebco-taiwan.json
+    # 军车越野地图测试层只读目录，供 /offroad/test-dataset/** 接口发布
+    military_test_data_path: ./data/military-offroad
+    # 动态涉水 GeoTIFF 水域模型根目录
+    water_model_root: ./data/military-offroad/water
 
   ##### ORS endpoints settings #####
   endpoints:

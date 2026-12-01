@@ -251,6 +251,12 @@ public class RoadNetworkStore {
             config.setMode(source.getMode());
             config.setSnapRadius(source.getSnapRadius());
             config.setMatchTolerance(source.getMatchTolerance());
+            config.setMatchStrategy(source.getMatchStrategy());
+            config.setStableIdColumn(source.getStableIdColumn());
+            config.setMinMatchCoverage(source.getMinMatchCoverage());
+            config.setOnUnmatched(source.getOnUnmatched());
+            config.setOnAmbiguous(source.getOnAmbiguous());
+            config.setMissingValuePolicy(source.getMissingValuePolicy());
             if (source.getOverlayTags() != null) {
                 config.setOverlayTags(new ArrayList<>(source.getOverlayTags()));
             }
@@ -293,6 +299,12 @@ public class RoadNetworkStore {
         source.setMode(requestedSource.getMode() == null ? "add" : requestedSource.getMode());
         source.setSnapRadius(requestedSource.getSnapRadius());
         source.setMatchTolerance(requestedSource.getMatchTolerance());
+        source.setMatchStrategy(requestedSource.getMatchStrategy());
+        source.setStableIdColumn(requestedSource.getStableIdColumn());
+        source.setMinMatchCoverage(requestedSource.getMinMatchCoverage());
+        source.setOnUnmatched(requestedSource.getOnUnmatched());
+        source.setOnAmbiguous(requestedSource.getOnAmbiguous());
+        source.setMissingValuePolicy(requestedSource.getMissingValuePolicy());
         source.setOverlayTags(requestedSource.getOverlayTags() == null
                 ? null
                 : new ArrayList<>(requestedSource.getOverlayTags()));
@@ -384,6 +396,7 @@ public class RoadNetworkStore {
         putOption(options, "direction_column", source.getDirectionColumn());
         putOption(options, "access_column", source.getAccessColumn());
         putOption(options, "name_column", source.getNameColumn());
+        putOption(options, "stable_id_column", source.getStableIdColumn());
         if (source.getPropertyMapping() != null && !source.getPropertyMapping().isEmpty()) {
             options.put("property_mapping", new java.util.LinkedHashMap<>(source.getPropertyMapping()));
         }
@@ -423,6 +436,7 @@ public class RoadNetworkStore {
         config.setDirectionColumn(option(options, "direction_column"));
         config.setAccessColumn(option(options, "access_column"));
         config.setNameColumn(option(options, "name_column"));
+        config.setStableIdColumn(option(options, "stable_id_column"));
         Object mapping = options.get("property_mapping");
         if (mapping instanceof Map<?, ?> map) {
             Map<String, String> propertyMapping = new java.util.LinkedHashMap<>();

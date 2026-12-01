@@ -42,3 +42,7 @@ gatling-results/**
 
 data
 /build-sources/
+
+/road-networks/
+
+/scripts/

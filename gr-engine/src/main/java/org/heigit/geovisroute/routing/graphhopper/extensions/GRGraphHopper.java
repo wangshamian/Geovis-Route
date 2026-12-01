@@ -321,6 +321,18 @@ public class GRGraphHopper extends GraphHopperGtfs {
         config.setMatchTolerance(source.getMatchTolerance() != null
                 ? source.getMatchTolerance()
                 : defaults.getMatchTolerance());
+        config.setMatchStrategy(source.getMatchStrategy() != null
+                ? source.getMatchStrategy() : defaults.getMatchStrategy());
+        config.setStableIdColumn(source.getStableIdColumn() != null
+                ? source.getStableIdColumn() : defaults.getStableIdColumn());
+        config.setMinMatchCoverage(source.getMinMatchCoverage() != null
+                ? source.getMinMatchCoverage() : defaults.getMinMatchCoverage());
+        config.setOnUnmatched(source.getOnUnmatched() != null
+                ? source.getOnUnmatched() : defaults.getOnUnmatched());
+        config.setOnAmbiguous(source.getOnAmbiguous() != null
+                ? source.getOnAmbiguous() : defaults.getOnAmbiguous());
+        config.setMissingValuePolicy(source.getMissingValuePolicy() != null
+                ? source.getMissingValuePolicy() : defaults.getMissingValuePolicy());
         if (source.getOverlayTags() != null) {
             config.setOverlayTags(new ArrayList<>(source.getOverlayTags()));
         } else if (defaults.getOverlayTags() != null) {

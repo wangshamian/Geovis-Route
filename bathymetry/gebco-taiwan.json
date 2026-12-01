@@ -1,0 +1,20 @@
+{
+  "bbox": [
+    118.15,
+    21.8,
+    122.1,
+    26.4
+  ],
+  "width": 948,
+  "height": 1104,
+  "resolution_m": 423.4,
+  "depth_scale": 0.1,
+  "depth_offset": 0,
+  "nodata_value": 0,
+  "max_data_depth_m": 5291.0,
+  "known_depth_pixels": 734634,
+  "source": "GEBCO 2026 Grid",
+  "vertical_datum": "Mean sea level",
+  "attribution": "GEBCO Compilation Group (2026) GEBCO 2026 Grid (doi:10.5285/4f68d5c7-45eb-f999-e063-7086abc036fa)",
+  "note": "GEBCO is a 15 arc-second offshore bathymetry grid. It is suitable for coastal water-depth context, not real-time river, reservoir or ford depth."
+}

@@ -53,7 +53,13 @@ curl -X POST "http://localhost:8082/gr/road-networks/driving-hgv/versions" \
         "file": "./data/bridge-restrictions.geojson",
         "mode": "overlay",
         "match_tolerance": 20,
-        "overlay_tags": ["maxheight", "maxweight"]
+        "overlay_tags": ["maxheight", "maxweight"],
+        "match_strategy": "stable_id_then_geometry",
+        "stable_id_column": "road_id",
+        "min_match_coverage": 0.8,
+        "on_unmatched": "warn",
+        "on_ambiguous": "all",
+        "missing_value_policy": "keep"
       }
     ]
   }'

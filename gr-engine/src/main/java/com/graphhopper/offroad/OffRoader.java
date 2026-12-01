@@ -16,6 +16,7 @@ import org.locationtech.jts.geom.Polygon;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -101,6 +102,19 @@ public class OffRoader {
      */
     private ObstacleProvider obstacleProvider;
     /**
+     * 离线水深提供者，用于涉水硬判定。
+     */
+    private WaterDepthProvider waterDepthProvider;
+    private WaterConditionProvider waterConditionProvider;
+    private WaterCrossingProvider waterCrossingProvider;
+    private Instant waterObservationTime;
+    private final WaterCrossingEvaluator waterCrossingEvaluator = new WaterCrossingEvaluator();
+    /**
+     * 本次请求的军车与任务限制。
+     */
+    private MilitaryRestrictions militaryRestrictions = MilitaryRestrictions.none();
+    private MilitaryRestrictionEvaluator restrictionEvaluator;
+    /**
      * 混合路由按时间搜索时使用的网格边长（米）与全图最大速度（km/h）。
      */
     private double cellSideMeters = 50;
@@ -128,6 +142,10 @@ public class OffRoader {
     private int maxHybridCells = MAX_HYBRID_CELLS;
     private double minSurfaceFactor = MIN_SURFACE_FACTOR;
     private double minRoadSpeedKmh = MIN_ROAD_SPEED_KMH;
+    /**
+     * 混合路由每跨一次公路/越野边界的额外搜索代价，只影响选路。
+     */
+    private double modeSwitchPenalty;
     /**
      * 坡度采样的复用缓冲，避免每个网格都新建数组。
      */
@@ -166,12 +184,34 @@ public class OffRoader {
         this.obstacleProvider = obstacleProvider;
     }
 
+    public void setWaterDepthProvider(WaterDepthProvider waterDepthProvider) {
+        this.waterDepthProvider = waterDepthProvider;
+    }
+
+    public void setWaterConditionProvider(WaterConditionProvider waterConditionProvider) {
+        this.waterConditionProvider = waterConditionProvider;
+    }
+
+    public void setWaterCrossingProvider(WaterCrossingProvider waterCrossingProvider) {
+        this.waterCrossingProvider = waterCrossingProvider;
+    }
+
+    public void setWaterObservationTime(Instant waterObservationTime) {
+        this.waterObservationTime = waterObservationTime;
+    }
+
+    public void setMilitaryRestrictions(MilitaryRestrictions militaryRestrictions) {
+        this.militaryRestrictions = militaryRestrictions == null
+                ? MilitaryRestrictions.none() : militaryRestrictions;
+    }
+
     public OffRoadResponse offroad(GHRequest request) {
         long requestStartNanos = System.nanoTime();
-        OffRoadResponse offRoadResponse = new OffRoadResponse();
         double gridInterval = request.getHints().getDouble("grid_interval", 50);
         // 坡度阈值、网格数量上限与超时时间均可通过 hint 配置，便于前端按需调整
-        this.maxSlope = request.getHints().getDouble("max_slope", DEFAULT_MAX_SLOPE);
+        double requestedMaxSlope = request.getHints().getDouble("max_slope", DEFAULT_MAX_SLOPE);
+        this.restrictionEvaluator = new MilitaryRestrictionEvaluator(militaryRestrictions, waterDepthProvider);
+        this.maxSlope = restrictionEvaluator.effectiveMaxSlopeDegrees(requestedMaxSlope);
         int maxCells = request.getHints().getInt("max_cells", DEFAULT_MAX_CELLS);
         long timeoutMs = request.getHints().getLong("timeout_ms", DEFAULT_TIMEOUT_MS);
         long deadline = System.currentTimeMillis() + timeoutMs;
@@ -190,6 +230,8 @@ public class OffRoader {
                 Math.max(0.01, request.getHints().getDouble("min_surface_factor", MIN_SURFACE_FACTOR)));
         this.minRoadSpeedKmh = Math.max(0,
                 request.getHints().getDouble("min_road_speed_kmh", MIN_ROAD_SPEED_KMH));
+        this.modeSwitchPenalty = Math.max(0,
+                request.getHints().getDouble("mode_switch_penalty", 0));
         this.cellSideMeters = gridInterval;
         this.maxSpeedKmh = offroadSpeedKmh;
 
@@ -218,11 +260,47 @@ public class OffRoader {
         this.buildNanos = System.nanoTime() - buildStartNanos;
         if (gridCells.isEmpty()) {
             logTiming(requestStartNanos, gridInterval);
-            return offRoadResponse;
+            return new OffRoadResponse();
         }
-        OffRoadResponse result = calOffRoadPath(offRoadResponse, gridCells, gridInterval, deadline, timeoutMs);
+        OffRoadResponse result = null;
+        for (int attempt = 0; attempt < 3; attempt++) {
+            OffRoadResponse attemptResponse = calOffRoadPath(
+                    new OffRoadResponse(), gridCells, gridInterval, deadline, timeoutMs);
+            addRestrictionWarnings(attemptResponse);
+            result = attemptResponse;
+            if (attemptResponse.getConstraintViolations().isEmpty()) {
+                break;
+            }
+            if (attempt < 2) {
+                boolean ratioViolation = attemptResponse.getConstraintViolations().stream()
+                        .anyMatch(item -> item.contains("最大越野比例"));
+                boolean switchViolation = attemptResponse.getConstraintViolations().stream()
+                        .anyMatch(item -> item.contains("最大切换次数"));
+                if (ratioViolation) {
+                    offroadPenalty = Math.max(offroadPenalty * 2, offroadPenalty + 1);
+                }
+                if (switchViolation) {
+                    modeSwitchPenalty = Math.max(300, modeSwitchPenalty * 2);
+                }
+            }
+        }
+        if (result != null && !result.getConstraintViolations().isEmpty()) {
+            result.setMessage("未找到满足任务约束的可行路径：" + String.join("；",
+                    result.getConstraintViolations()));
+            result.addOffRoadPoints(new PointList());
+            result.clearSegments();
+        }
         logTiming(requestStartNanos, gridInterval);
         return result;
+    }
+
+    private void addRestrictionWarnings(OffRoadResponse response) {
+        if (militaryRestrictions.hasLateralSlopeRequirement()) {
+            response.addWarning("当前高程数据未提供独立横向坡度，max_lateral_slope 仅作为接口约束记录，未参与网格硬判定");
+        }
+        if (militaryRestrictions.hasGroundBearingRequirement()) {
+            response.addWarning("当前数据源未提供地面承载力，min_ground_bearing_kpa 仅作为接口约束记录，未参与网格硬判定");
+        }
     }
 
     /**
@@ -248,6 +326,10 @@ public class OffRoader {
     public List<OffRoadGrid> createOffRoadGrids(GeoBounds geoBounds, double cellSide, ElevationProvider eleProvider,
                                                 GHPoint startPoint, GHPoint endPoint, int maxCells, long deadline,
                                                 long timeoutMs) {
+        if (restrictionEvaluator == null) {
+            restrictionEvaluator = new MilitaryRestrictionEvaluator(militaryRestrictions, waterDepthProvider);
+            maxSlope = restrictionEvaluator.effectiveMaxSlopeDegrees(maxSlope);
+        }
         double lonDistance = GeoUtils.getDistance(new GlobalCoordinates(geoBounds.maxLat, geoBounds.minLon),
                 new GlobalCoordinates(geoBounds.maxLat, geoBounds.maxLon));
         double latDistance = GeoUtils.getDistance(new GlobalCoordinates(geoBounds.maxLat, geoBounds.minLon),
@@ -293,6 +375,7 @@ public class OffRoader {
         double[] roadSpeeds = roadGrid == null ? null : roadGrid.speedKmh();
         int[] roadEdgeIds = roadGrid == null ? null : roadGrid.edgeId();
         int[] roadAdjNodes = roadGrid == null ? null : roadGrid.adjNode();
+        boolean[] restrictedRoads = roadGrid == null ? null : roadGrid.restricted();
 
         // 开始计算OffRoadGrid
         int processed = 0;
@@ -328,6 +411,8 @@ public class OffRoader {
                             offRoadGrid.roadSnapLat = center.lat;
                             offRoadGrid.roadSnapLon = center.lon;
                             maxSpeedKmh = Math.max(maxSpeedKmh, offRoadGrid.roadSpeedKmh);
+                        } else if (restrictedRoads != null && restrictedRoads[roadIndex]) {
+                            offRoadGrid.roadRestricted = true;
                         }
                     } else {
                         // 提供者不支持栅格化时回退到逐格空间索引查询
@@ -342,17 +427,78 @@ public class OffRoader {
                         }
                     }
                 }
-                // 越野避让：网格中心落在水体/湿地/冰雪等禁行地表上时不可通行；
-                // 混合路由下已吸附公路的网格视为桥梁/涵洞跨越，不做避让，避免错误切断跨河道路
+                boolean surfaceBlocked = false;
+                double surfaceFactor = 1;
+                String surfaceLabel = null;
                 if (obstacleProvider != null) {
                     long obstacleStartNanos = System.nanoTime();
                     // 地表信息只采样一次并缓存在网格上，避免 A* 每一步都读取栅格
-                    offRoadGrid.surfaceFactor = obstacleProvider.speedFactor(center.lat, center.lon);
-                    offRoadGrid.surfaceLabel = obstacleProvider.surfaceName(center.lat, center.lon);
-                    if (offRoadGrid.roadSpeedKmh <= 0 && obstacleProvider.isBlocked(center.lat, center.lon)) {
-                        offRoadGrid.blocked = true;
-                    }
+                    surfaceFactor = obstacleProvider.speedFactor(center.lat, center.lon);
+                    surfaceLabel = obstacleProvider.surfaceName(center.lat, center.lon);
+                    surfaceBlocked = obstacleProvider.isBlocked(center.lat, center.lon);
                     this.obstacleNanos += System.nanoTime() - obstacleStartNanos;
+                }
+                WaterCondition waterCondition = waterConditionProvider == null
+                        ? null : waterConditionProvider.getCondition(
+                                center.lat, center.lon, waterObservationTime);
+                WaterCrossing waterCrossing = waterCrossingProvider == null
+                        ? null : waterCrossingProvider.findCrossing(center.lat, center.lon);
+                // 可通行公路网格不直接使用桥下水面作为越野水深，但道路 ford/涵洞要素仍需评估。
+                if (offRoadGrid.roadSpeedKmh > 0) {
+                    waterCondition = null;
+                }
+                if (waterCondition != null && !waterCondition.hasWater()) {
+                    waterCondition = null;
+                }
+                if (waterCondition != null || waterCrossing != null) {
+                    String avoidReason = restrictionEvaluator.avoidAreaReason(center.lat, center.lon);
+                    WaterCrossingEvaluation waterEvaluation = waterCrossingEvaluator.evaluate(
+                            waterCondition, waterCrossing, militaryRestrictions,
+                            offroadSpeedKmh, waterObservationTime);
+                    offRoadGrid.waterCrossingEvaluation = waterEvaluation;
+                    offRoadGrid.surfaceFactor = waterEvaluation.currentDepthMeters() != null
+                            && waterEvaluation.currentDepthMeters() > 0
+                            ? Math.min(surfaceFactor, waterEvaluation.speedFactor())
+                            : surfaceFactor;
+                    offRoadGrid.surfaceLabel = waterEvaluation.currentDepthMeters() != null
+                            && waterEvaluation.currentDepthMeters() > 0
+                            ? "涉水" : surfaceLabel;
+                    offRoadGrid.waterDepth = waterEvaluation.currentDepthMeters();
+                    offRoadGrid.flowVelocityMps = waterEvaluation.flowVelocityMps();
+                    offRoadGrid.bedBearingKpa = waterEvaluation.bedBearingKpa();
+                    offRoadGrid.softness = waterEvaluation.softness();
+                    offRoadGrid.waterRiseMetersPerHour = waterEvaluation.waterRiseMetersPerHour();
+                    if (waterEvaluation.warnings() != null && !waterEvaluation.warnings().isEmpty()) {
+                        offRoadGrid.restrictionWarning = String.join("；", waterEvaluation.warnings());
+                    }
+                    if (avoidReason != null) {
+                        offRoadGrid.blocked = true;
+                        offRoadGrid.blockReason = avoidReason;
+                    } else if (waterEvaluation.blocked()) {
+                        offRoadGrid.blocked = true;
+                        offRoadGrid.blockReason = "涉水限制：" + String.join("；", waterEvaluation.reasons());
+                    }
+                } else if (offRoadGrid.roadSpeedKmh <= 0) {
+                    MilitaryRestrictionEvaluator.TerrainEvaluation evaluation =
+                            restrictionEvaluator.evaluate(center.lat, center.lon,
+                                    surfaceBlocked, surfaceFactor, surfaceLabel);
+                    offRoadGrid.surfaceFactor = evaluation.surfaceFactor();
+                    offRoadGrid.surfaceLabel = evaluation.surfaceLabel();
+                    offRoadGrid.waterDepth = evaluation.waterDepth();
+                    if (evaluation.warning() != null) {
+                        offRoadGrid.restrictionWarning = evaluation.warning();
+                    }
+                    if (evaluation.blocked()) {
+                        offRoadGrid.blocked = true;
+                        offRoadGrid.blockReason = evaluation.reason();
+                    }
+                } else {
+                    offRoadGrid.surfaceFactor = surfaceFactor;
+                    offRoadGrid.surfaceLabel = surfaceLabel;
+                }
+                if (hybrid && offRoadGrid.roadRestricted && !militaryRestrictions.allowOffroadBypass()) {
+                    offRoadGrid.blocked = true;
+                    offRoadGrid.blockReason = "公路限制";
                 }
                 grids.add(offRoadGrid);
 
@@ -396,13 +542,24 @@ public class OffRoader {
         boolean[][] blockedCells = new boolean[rows][cols];
         for (OffRoadGrid grid : grids) {
             cellIndex[grid.y][grid.x] = grid;
+            if (grid.waterCrossingEvaluation != null) {
+                offRoadResponse.addWaterCrossing(grid.waterCrossingEvaluation);
+            }
+            if (grid.restrictionWarning != null) {
+                offRoadResponse.addWarning(grid.restrictionWarning);
+            }
             // 起终点所在网格始终放行，避免用户选点恰好落在陡坡或避让要素上导致无法起算
             if ((grid.slope > maxSlope || grid.blocked) && grid != startGrid && grid != endGrid) {
                 // 坡度超限或落在避让要素上的网格视为障碍，直接关闭
                 grid.isInCloseList = true;
-                // 统计因地表覆盖禁行（水体/湿地/冰雪等）被排除的网格，供结果说明
-                if (grid.blocked) {
-                    offRoadResponse.addBlockedCell(grid.surfaceLabel);
+                if (grid.slope > maxSlope) {
+                    offRoadResponse.addBlockedCell("坡度超限");
+                } else {
+                    offRoadResponse.addBlockedCell(
+                            grid.blockReason == null ? grid.surfaceLabel : grid.blockReason);
+                    if (grid.roadRestricted) {
+                        offRoadResponse.incrementBlockedRoadCellCount();
+                    }
                 }
                 blockedCells[grid.y][grid.x] = true;
                 barrierCells++;
@@ -557,6 +714,7 @@ public class OffRoader {
             double segmentAscent = 0;
             double segmentDescent = 0;
             double segmentMaxSlope = 0;
+            int modeSwitchCount = 0;
             String segmentRoadLabel = "";
             String segmentReason = "";
             // 该段经过的公路名称（去重、按出现顺序），越野段为空
@@ -590,6 +748,7 @@ public class OffRoader {
                         }
                     }
                 } else if (onRoad != segmentOnRoad) {
+                    modeSwitchCount++;
                     // 通行方式切换，结算上一段
                     OffRoadResponse.Segment settled = addHybridSegment(offRoadResponse, segmentOnRoad,
                             segmentDistance, segmentDuration, segmentAscent, segmentDescent, segmentMaxSlope,
@@ -661,6 +820,19 @@ public class OffRoader {
             offRoadResponse.setDurationSeconds(Math.round(totalDuration));
             offRoadResponse.setRoadDistance(roadDistance);
             offRoadResponse.setOffRoadDistance(offRoadDistance);
+            offRoadResponse.setModeSwitchCount(modeSwitchCount);
+            double totalDistance = roadDistance + offRoadDistance;
+            double offroadRatio = totalDistance > 0 ? offRoadDistance / totalDistance : 0;
+            if (offroadRatio > militaryRestrictions.maxOffroadRatio() + 1e-9) {
+                offRoadResponse.addConstraintViolation(String.format(
+                        "最大越野比例 %.1f%% 超过限制 %.1f%%",
+                        offroadRatio * 100, militaryRestrictions.maxOffroadRatio() * 100));
+            }
+            if (modeSwitchCount > militaryRestrictions.maxModeSwitches()) {
+                offRoadResponse.addConstraintViolation(String.format(
+                        "最大切换次数 %d 超过限制 %d",
+                        modeSwitchCount, militaryRestrictions.maxModeSwitches()));
+            }
         }
 
         // 视线拉直 + 抽稀 + 平滑，消除格心连线的锯齿与绕路
@@ -913,8 +1085,14 @@ public class OffRoader {
      */
     private double hybridStepCost(OffRoadGrid from, OffRoadGrid to, double meters) {
         double seconds = hybridTravelSeconds(from, to, meters);
-        boolean onRoad = from.roadSpeedKmh > 0 && to.roadSpeedKmh > 0;
-        return onRoad ? seconds * roadPenalty : seconds * offroadPenalty;
+        boolean fromRoad = from.roadSpeedKmh > 0;
+        boolean toRoad = to.roadSpeedKmh > 0;
+        boolean onRoad = fromRoad && toRoad;
+        double cost = onRoad ? seconds * roadPenalty : seconds * offroadPenalty;
+        if (fromRoad != toRoad) {
+            cost += modeSwitchPenalty;
+        }
+        return cost;
     }
 
     /**

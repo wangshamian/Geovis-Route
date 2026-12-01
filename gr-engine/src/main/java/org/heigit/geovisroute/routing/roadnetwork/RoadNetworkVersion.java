@@ -52,6 +52,18 @@ public class RoadNetworkVersion {
         private Double snapRadius;
         @JsonProperty("match_tolerance")
         private Double matchTolerance;
+        @JsonProperty("match_strategy")
+        private String matchStrategy;
+        @JsonProperty("stable_id_column")
+        private String stableIdColumn;
+        @JsonProperty("min_match_coverage")
+        private Double minMatchCoverage;
+        @JsonProperty("on_unmatched")
+        private String onUnmatched;
+        @JsonProperty("on_ambiguous")
+        private String onAmbiguous;
+        @JsonProperty("missing_value_policy")
+        private String missingValuePolicy;
         @JsonProperty("overlay_tags")
         private List<String> overlayTags = new ArrayList<>();
         private Map<String, String> tags = new LinkedHashMap<>();

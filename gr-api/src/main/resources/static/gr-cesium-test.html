@@ -17,14 +17,15 @@
     max-height: calc(100vh - 20px); overflow-y: auto; /* 导航指引较多时面板可滚动 */
   }
   .panel h1 { font-size: 15px; margin: 0 0 8px; }
-  .tabs { display: flex; gap: 4px; margin-bottom: 8px; border-bottom: 1px solid #e3e6ec; }
+  .tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; border-bottom: 1px solid #e3e6ec; }
   .tab {
-    flex: 1; padding: 6px 8px; border: 1px solid transparent; border-bottom: none; background: transparent;
+    flex: 1 1 82px; padding: 6px 8px; border: 1px solid transparent; border-bottom: none; background: transparent;
     color: #5c6672; border-radius: 6px 6px 0 0; cursor: pointer; font-size: 13px;
   }
   .tab.active { background: #eef3fd; border-color: #d5e0f5; color: #1a4fa0; font-weight: 600; }
   .row { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
   .row label.lbl { flex: 0 0 62px; color: #555; }
+  .route-restriction-row[hidden] { display: none; }
   input[type=text], input[type=number], select {
     flex: 1; min-width: 0; padding: 4px 6px; border: 1px solid #ccc; border-radius: 4px; font-size: 13px;
   }
@@ -33,6 +34,7 @@
     border-radius: 4px; cursor: pointer; font-size: 13px;
   }
   button.act.secondary { background: #fff; color: #2f6fdb; }
+  button.act:disabled { opacity: .45; cursor: not-allowed; }
   #hint { color: #777; margin-top: 8px; line-height: 1.5; }
   .result { margin-top: 8px; padding: 8px; background: #f5f7fb; border-radius: 6px; display: none; }
   .result .big { font-size: 16px; font-weight: 600; color: #1a4fa0; }
@@ -78,6 +80,56 @@
   .legend { display: none; gap: 10px; flex-wrap: wrap; font-size: 11px; color: #555; margin: 0 0 6px 70px; }
   .legend .chip { display: inline-flex; align-items: center; gap: 4px; }
   .legend .sw { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+  .layer-groups { margin-top: 8px; border-top: 1px solid #e3e6ec; }
+  .layer-group { padding: 7px 0 5px; border-bottom: 1px dashed #e3e6ec; }
+  .layer-group:last-child { border-bottom: none; }
+  .layer-group h2 { margin: 0 0 5px; font-size: 12px; color: #59636e; font-weight: 600; }
+  .layer-item { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; gap: 6px; align-items: center; margin: 4px 0; }
+  .layer-item label { min-width: 0; line-height: 1.35; }
+  .layer-item .src { color: #7a828c; font-size: 10px; white-space: nowrap; }
+  .layer-status { color: #666; font-size: 12px; line-height: 1.4; margin-top: 5px; }
+  .layer-picker { position: relative; flex: 1; min-width: 0; }
+  .layer-picker > summary {
+    min-height: 28px; display: flex; align-items: center; gap: 8px; padding: 4px 30px 4px 8px;
+    border: 1px solid #ccc; border-radius: 4px; background: #fff; color: #333; cursor: pointer;
+    list-style: none; position: relative; font-size: 13px;
+  }
+  .layer-picker > summary::-webkit-details-marker { display: none; }
+  .layer-picker > summary::after {
+    content: ""; position: absolute; right: 11px; top: 50%; width: 6px; height: 6px;
+    border-right: 1.5px solid #667085; border-bottom: 1.5px solid #667085;
+    transform: translateY(-65%) rotate(45deg);
+  }
+  .layer-picker[open] > summary { border-color: #2f6fdb; box-shadow: 0 0 0 2px rgba(47,111,219,.1); }
+  .layer-picker-summary-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .layer-picker-count {
+    min-width: 20px; padding: 1px 5px; border-radius: 10px; background: #eef3fd;
+    color: #1a4fa0; font-size: 11px; text-align: center;
+  }
+  .layer-picker-menu {
+    position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 50;
+    max-height: 280px; overflow-y: auto; padding: 8px 10px;
+    border: 1px solid #d0d5dd; border-radius: 6px; background: #fff;
+    box-shadow: 0 6px 18px rgba(16,24,39,.18);
+  }
+  .layer-picker-toolbar {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding-bottom: 6px; margin-bottom: 4px; border-bottom: 1px solid #edf0f4;
+    color: #667085; font-size: 11px;
+  }
+  .layer-picker-toolbar button {
+    border: 0; background: transparent; color: #1a4fa0; cursor: pointer; font-size: 11px; padding: 2px 0;
+  }
+  .layer-picker-menu .layer-group:first-of-type { padding-top: 2px; }
+  .avoid-zone-summary { margin-left: 70px; color: #777; font-size: 11px; line-height: 1.35; }
+  .avoid-zone-summary.has-zones { color: #8a3b33; }
+  .avoid-zone-list { display: grid; gap: 8px; margin-top: 8px; }
+  .avoid-zone-empty { padding: 12px; border: 1px dashed #d0d5dd; border-radius: 6px; color: #777; text-align: center; }
+  .avoid-zone-item { padding: 8px; border: 1px solid #e1e5eb; border-radius: 6px; background: #fff; }
+  .avoid-zone-item-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; align-items: center; }
+  .avoid-zone-item-meta { margin-top: 5px; color: #777; font-size: 11px; }
+  .avoid-zone-item button { border-color: #e0b4af; color: #b3261e; }
+  .draw-hint { display: none; color: #1a73e8; font-size: 12px; margin-top: 2px; }
 </style>
 </head>
 <body>
@@ -86,10 +138,12 @@
 <div class="panel">
   <h1>ORS 本地测试 · Cesium 地球</h1>
   <div class="tabs">
-    <button class="tab active" data-tab="route">路线规划</button>
+    <button class="tab active" data-tab="route">公路路径</button>
+    <button class="tab" data-tab="avoid">避让区域</button>
     <button class="tab" data-tab="iso">等时线</button>
     <button class="tab" data-tab="offroad">越野路径</button>
     <button class="tab" data-tab="hybrid">混合路由</button>
+    <button class="tab" data-tab="military">军车测试层</button>
   </div>
 
   <div class="row">
@@ -105,12 +159,6 @@
     <label class="lbl">纠偏</label>
     <label style="flex:1;color:#222">
       <input type="checkbox" id="gcj" checked /> 高德路网 GCJ-02 与 WGS84 互转（仅高德路网底图生效）
-    </label>
-  </div>
-  <div class="row">
-    <label class="lbl">图层</label>
-    <label style="flex:1;color:#222">
-      <input type="checkbox" id="worldcover-layer" /> WorldCover 地表覆盖
     </label>
   </div>
   <div class="legend" id="worldcover-legend">
@@ -166,12 +214,12 @@
         <option value="goods">货运 goods</option>
       </select>
     </div>
-    <div class="row">
+    <div class="row route-restriction-row" data-route-restriction hidden>
       <label class="lbl">限高/限宽</label>
       <input type="number" id="restrict-height" min="0" step="0.1" placeholder="高(m)" style="flex:1" />
       <input type="number" id="restrict-width" min="0" step="0.1" placeholder="宽(m)" style="flex:1" />
     </div>
-    <div class="row">
+    <div class="row route-restriction-row" data-route-restriction hidden>
       <label class="lbl">限重/轴重</label>
       <input type="number" id="restrict-weight" min="0" step="0.1" placeholder="重(t)" style="flex:1" />
       <input type="number" id="restrict-axleload" min="0" step="0.1" placeholder="轴荷(t)" style="flex:1" />
@@ -181,35 +229,22 @@
       <label style="flex:1;color:#222"><input type="checkbox" id="restrict-hazmat" /> 危险品运输专属路线</label>
     </div>
     <div class="row">
-      <label class="lbl">军车通过性</label>
-      <input type="number" id="restrict-gradient" min="0" step="1" placeholder="爬坡%" style="flex:1" />
-      <input type="number" id="restrict-ford" min="0" step="0.1" placeholder="涉水(m)" style="flex:1" />
-      <input type="number" id="restrict-bridge" min="0" step="1" placeholder="桥载(t)" style="flex:1" />
-    </div>
-    <div class="row">
       <label class="lbl">避让</label>
       <label style="color:#222"><input type="checkbox" id="avoid-highways" /> 高速</label>
       <label style="color:#222"><input type="checkbox" id="avoid-tollways" /> 收费</label>
       <label style="color:#222"><input type="checkbox" id="avoid-ferries" /> 轮渡</label>
     </div>
-    <div class="row">
-      <label class="lbl">避让区域</label>
-      <select id="avoid-zone-type" style="flex:1">
-        <option value="toll">收费区</option>
-        <option value="congestion">拥堵区</option>
-        <option value="danger">危险区</option>
-        <option value="construction">施工路段</option>
-      </select>
-      <button class="act secondary" id="draw-avoid">框选</button>
-      <button class="act secondary" id="clear-avoid">清除</button>
+    <div class="avoid-zone-manager" data-avoid-manager>
+      <div class="row">
+        <label class="lbl">避让区域</label>
+        <button class="act secondary" type="button" data-draw-avoid>绘制</button>
+        <button class="act secondary" type="button" data-finish-avoid disabled>完成</button>
+        <button class="act secondary" type="button" data-open-avoid-manager>管理</button>
+      </div>
+      <div class="avoid-zone-summary" data-avoid-zone-summary>未设置避让区域</div>
+      <div class="draw-hint" data-draw-hint></div>
     </div>
-    <div class="row">
-      <label class="lbl">业务围栏</label>
-      <button class="act secondary" id="draw-geofence">框选</button>
-      <button class="act secondary" id="clear-geofence">清除</button>
-    </div>
-    <div id="draw-hint" style="display:none;color:#1a73e8;font-size:12px;margin-top:2px"></div>
-    <div style="color:#777;font-size:12px;line-height:1.4">限高/限宽/限重/轴重与危险品仅 driving-hgv 下生效；军车通过性（爬坡%/涉水 m/桥载 t）仅 driving-military 下生效；出租车专用道当前服务端不支持。</div>
+    <div style="color:#777;font-size:12px;line-height:1.4">限高/限宽/限重/轴重仅在 driving-hgv、driving-military 下显示；出租车专用道当前服务端不支持。</div>
     <div class="pts" id="pts">起点/终点：在地球上点击选点</div>
     <div class="result" id="route-result"></div>
   </div>
@@ -274,19 +309,132 @@
       <span style="color:#777">度</span>
     </div>
     <div class="row">
+      <label class="lbl">最大涉水</label>
+      <input type="number" id="offroad-ford-depth" value="0.5" min="0" max="10" step="0.1" />
+      <span style="color:#777">米</span>
+    </div>
+    <div class="row">
       <label class="lbl">交通工具</label>
       <select id="offroad-vehicle">
         <option value="offroad-car" selected>越野车（20 km/h）</option>
         <option value="offroad-truck">越野卡车（15 km/h）</option>
+        <option value="military-wheeled">轮式军车（30 km/h）</option>
+        <option value="military-tracked">履带军车（20 km/h）</option>
+        <option value="military-logistics">后勤运输（15 km/h）</option>
         <option value="motorcycle">摩托车（35 km/h）</option>
         <option value="bicycle">自行车（12 km/h）</option>
         <option value="foot">徒步（5 km/h）</option>
       </select>
     </div>
     <div class="row">
+      <label class="lbl">最大爬坡</label>
+      <input type="number" id="offroad-max-gradient" value="36.4" min="0" max="100" step="0.1" disabled />
+      <span style="color:#777">%</span>
+    </div>
+    <div class="avoid-zone-manager" data-avoid-manager>
+      <div class="row">
+        <label class="lbl">避让区域</label>
+        <button class="act secondary" type="button" data-draw-avoid>绘制</button>
+        <button class="act secondary" type="button" data-finish-avoid disabled>完成</button>
+        <button class="act secondary" type="button" data-open-avoid-manager>管理</button>
+      </div>
+      <div class="avoid-zone-summary" data-avoid-zone-summary>未设置避让区域</div>
+      <div class="draw-hint" data-draw-hint></div>
+    </div>
+    <div class="row">
+      <label class="lbl">动态涉水</label>
+      <label style="flex:1;color:#222">
+        <input type="checkbox" id="offroad-water-model" checked /> 使用 GeoTIFF 水域模型
+      </label>
+    </div>
+    <div class="row">
+      <label class="lbl">水域范围</label>
+      <select id="offroad-water-domain">
+        <option value="taiwan-dynamic-water" selected>全台湾地区</option>
+      </select>
+    </div>
+    <div class="row">
+      <label class="lbl">涉水场景</label>
+      <select id="offroad-water-scenario">
+        <option value="normal" selected>正常水位</option>
+        <option value="flood">洪水</option>
+        <option value="high-flow">高速水流</option>
+        <option value="soft-bed">软河床</option>
+        <option value="rising-water">涨水</option>
+      </select>
+    </div>
+    <div class="row">
+      <label class="lbl">地图图层</label>
+      <details class="layer-picker" id="offroad-test-layer-picker">
+        <summary>
+          <span class="layer-picker-summary-text" id="offroad-test-layer-summary">选择测试图层</span>
+          <span class="layer-picker-count" id="offroad-test-layer-count">0</span>
+        </summary>
+        <div class="layer-picker-menu" id="offroad-test-layer-options">
+          <div class="layer-status">进入越野页后加载图层目录…</div>
+        </div>
+      </details>
+    </div>
+    <details style="margin:6px 0;padding:6px 8px;border:1px solid #d7dce3;border-radius:6px">
+      <summary style="cursor:pointer;color:#455a64">涉水与桥涵限制</summary>
+      <div class="row">
+        <label class="lbl">涉水长度</label>
+        <input type="number" id="offroad-water-max-length" value="25" min="0" max="1000" step="1" />
+        <span style="color:#777">m</span>
+      </div>
+      <div class="row">
+        <label class="lbl">最大流速</label>
+        <input type="number" id="offroad-water-flow" value="1.2" min="0" max="20" step="0.1" />
+        <span style="color:#777">m/s</span>
+      </div>
+      <div class="row">
+        <label class="lbl">河床承载</label>
+        <input type="number" id="offroad-water-bearing" value="90" min="0" max="1000" step="1" />
+        <span style="color:#777">kPa</span>
+      </div>
+      <div class="row">
+        <label class="lbl">最大软化</label>
+        <input type="number" id="offroad-water-softness" value="0.35" min="0" max="1" step="0.01" />
+      </div>
+      <div class="row">
+        <label class="lbl">入口/出口</label>
+        <input type="number" id="offroad-water-entry-slope" value="12" min="0" max="60" step="1" />
+        <input type="number" id="offroad-water-exit-slope" value="15" min="0" max="60" step="1" />
+        <span style="color:#777">°</span>
+      </div>
+      <div class="row">
+        <label class="lbl">最大涨水</label>
+        <input type="number" id="offroad-water-rise" value="0.15" min="0" max="10" step="0.01" />
+        <span style="color:#777">m/h</span>
+      </div>
+      <div class="row">
+        <label class="lbl">最小净宽</label>
+        <input type="number" id="offroad-water-width" value="3.5" min="0" max="50" step="0.1" />
+        <span style="color:#777">m</span>
+      </div>
+      <div class="row">
+        <label class="lbl">车辆尺寸</label>
+        <input type="number" id="offroad-vehicle-height" value="3.4" min="0" max="20" step="0.1" title="车高（米）" />
+        <input type="number" id="offroad-vehicle-width" value="3.2" min="0" max="10" step="0.1" title="车宽（米）" />
+        <span style="color:#777">高/宽 m</span>
+      </div>
+      <div class="row">
+        <label class="lbl">桥载/车重</label>
+        <input type="number" id="offroad-bridge-load" value="45" min="0" max="500" step="1" title="桥载上限（吨）" />
+        <input type="number" id="offroad-vehicle-weight" value="20" min="0" max="200" step="0.5" title="车重（吨）" />
+        <span style="color:#777">t</span>
+      </div>
+    </details>
+    <div class="row">
       <label class="lbl">障碍显示</label>
       <label style="flex:1;color:#222">
         <input type="checkbox" id="offroad-showbarrier" checked /> 显示坡度超限区域
+      </label>
+    </div>
+    <div class="row">
+      <label class="lbl">水深显示</label>
+      <label style="flex:1;color:#222">
+        <input type="checkbox" id="offroad-showwater" checked /> 显示涉水点及最大水深
       </label>
     </div>
     <div class="row">
@@ -333,6 +481,117 @@
       <span style="color:#777">km/h</span>
     </div>
     <div class="row">
+      <label class="lbl">最大爬坡</label>
+      <input type="number" id="hybrid-max-gradient" value="36.4" min="0" max="100" step="0.1" />
+      <span style="color:#777">%</span>
+    </div>
+    <div class="row">
+      <label class="lbl">最大涉水</label>
+      <input type="number" id="hybrid-ford-depth" value="0.8" min="0" max="10" step="0.1" />
+      <span style="color:#777">m</span>
+    </div>
+    <div class="row">
+      <label class="lbl">桥梁承载</label>
+      <input type="number" id="hybrid-bridge-load" value="0" min="0" max="500" step="1" />
+      <span style="color:#777">t</span>
+    </div>
+    <div class="row">
+      <label class="lbl">越野比例上限</label>
+      <input type="number" id="hybrid-max-offroad-ratio" value="100" min="0" max="100" step="1" />
+      <span style="color:#777">%</span>
+    </div>
+    <div class="row">
+      <label class="lbl">切换次数上限</label>
+      <input type="number" id="hybrid-max-switches" value="99" min="0" max="999" step="1" />
+    </div>
+    <div class="row">
+      <label class="lbl">道路绕行</label>
+      <label style="flex:1;color:#222">
+        <input type="checkbox" id="hybrid-allow-bypass" /> 允许从越野绕过受限道路
+      </label>
+    </div>
+    <div class="row">
+      <label class="lbl">动态涉水</label>
+      <label style="flex:1;color:#222">
+        <input type="checkbox" id="hybrid-water-model" checked /> 使用 GeoTIFF 水域模型
+      </label>
+    </div>
+    <div class="row">
+      <label class="lbl">水域范围</label>
+      <select id="hybrid-water-domain">
+        <option value="taiwan-dynamic-water" selected>全台湾地区</option>
+      </select>
+    </div>
+    <div class="row">
+      <label class="lbl">涉水场景</label>
+      <select id="hybrid-water-scenario">
+        <option value="normal" selected>正常水位</option>
+        <option value="flood">洪水</option>
+        <option value="high-flow">高速水流</option>
+        <option value="soft-bed">软河床</option>
+        <option value="rising-water">涨水</option>
+      </select>
+    </div>
+    <details style="margin:6px 0;padding:6px 8px;border:1px solid #d7dce3;border-radius:6px">
+      <summary style="cursor:pointer;color:#455a64">涉水与桥涵限制</summary>
+      <div class="row">
+        <label class="lbl">涉水长度</label>
+        <input type="number" id="hybrid-water-max-length" value="25" min="0" max="1000" step="1" />
+        <span style="color:#777">m</span>
+      </div>
+      <div class="row">
+        <label class="lbl">最大流速</label>
+        <input type="number" id="hybrid-water-flow" value="1.2" min="0" max="20" step="0.1" />
+        <span style="color:#777">m/s</span>
+      </div>
+      <div class="row">
+        <label class="lbl">河床承载</label>
+        <input type="number" id="hybrid-water-bearing" value="90" min="0" max="1000" step="1" />
+        <span style="color:#777">kPa</span>
+      </div>
+      <div class="row">
+        <label class="lbl">最大软化</label>
+        <input type="number" id="hybrid-water-softness" value="0.35" min="0" max="1" step="0.01" />
+      </div>
+      <div class="row">
+        <label class="lbl">入口/出口</label>
+        <input type="number" id="hybrid-water-entry-slope" value="12" min="0" max="60" step="1" />
+        <input type="number" id="hybrid-water-exit-slope" value="15" min="0" max="60" step="1" />
+        <span style="color:#777">°</span>
+      </div>
+      <div class="row">
+        <label class="lbl">最大涨水</label>
+        <input type="number" id="hybrid-water-rise" value="0.15" min="0" max="10" step="0.01" />
+        <span style="color:#777">m/h</span>
+      </div>
+      <div class="row">
+        <label class="lbl">最小净宽</label>
+        <input type="number" id="hybrid-water-width" value="3.5" min="0" max="50" step="0.1" />
+        <span style="color:#777">m</span>
+      </div>
+      <div class="row">
+        <label class="lbl">车辆尺寸</label>
+        <input type="number" id="hybrid-vehicle-height" value="3.4" min="0" max="20" step="0.1" title="车高（米）" />
+        <input type="number" id="hybrid-vehicle-width" value="3.2" min="0" max="10" step="0.1" title="车宽（米）" />
+        <span style="color:#777">高/宽 m</span>
+      </div>
+      <div class="row">
+        <label class="lbl">车重</label>
+        <input type="number" id="hybrid-vehicle-weight" value="20" min="0" max="200" step="0.5" />
+        <span style="color:#777">t</span>
+      </div>
+    </details>
+    <div class="avoid-zone-manager" data-avoid-manager>
+      <div class="row">
+        <label class="lbl">避让区域</label>
+        <button class="act secondary" type="button" data-draw-avoid>绘制</button>
+        <button class="act secondary" type="button" data-finish-avoid disabled>完成</button>
+        <button class="act secondary" type="button" data-open-avoid-manager>管理</button>
+      </div>
+      <div class="avoid-zone-summary" data-avoid-zone-summary>未设置避让区域</div>
+      <div class="draw-hint" data-draw-hint></div>
+    </div>
+    <div class="row">
       <label class="lbl">路线策略</label>
       <select id="hybrid-strategy">
         <option value="time">时间最优</option>
@@ -346,6 +605,35 @@
       <span style="color:#555;font-size:12px;flex:1">公路段按路网速度，越野段按上/下坡分别衰减</span>
       <button class="act secondary" id="hybrid-cancel" style="display:none;color:#b3261e;border-color:#b3261e">取消</button>
     </div>
+  </div>
+
+  <div id="tab-avoid" style="display:none">
+    <div class="avoid-zone-manager" data-avoid-manager>
+      <div class="row">
+        <button class="act" type="button" data-draw-avoid>绘制避让区域</button>
+        <button class="act secondary" type="button" data-finish-avoid disabled>完成</button>
+        <button class="act secondary" type="button" data-clear-avoid>清空全部</button>
+      </div>
+      <div class="draw-hint" data-draw-hint></div>
+    </div>
+    <div id="avoid-zone-list" class="avoid-zone-list"></div>
+  </div>
+
+  <div id="tab-military" style="display:none">
+    <div class="row">
+      <button class="act" id="military-fit" type="button">飞到测试区</button>
+      <button class="act secondary" id="military-show-all" type="button">全部显示</button>
+      <button class="act secondary" id="military-hide-all" type="button">全部隐藏</button>
+    </div>
+    <div class="row">
+      <label class="lbl">透明度</label>
+      <input type="range" id="military-opacity" min="0.2" max="1" step="0.05" value="0.75" style="flex:1" />
+      <span id="military-opacity-val" style="width:36px;color:#777">75%</span>
+    </div>
+    <div class="layer-groups" id="military-layer-controls">
+      <div class="layer-status">正在加载测试图层…</div>
+    </div>
+    <div class="layer-status" id="military-layer-status"></div>
   </div>
 
   <div class="row" style="margin-top:8px">
@@ -429,8 +717,21 @@ function decodePolyline(str, precision) {
 }
 
 // ---------- 面板元素 ----------
-// 服务地址固定为本地 ORS 服务（页面由该服务托管时同源，用 file:// 或静态服务器打开时也能访问）
-const API_BASE = 'http://localhost:8082/gr';
+// 页面由 ORS 托管时使用当前来源，避免通过局域网 IP、反向代理或 HTTPS 打开时仍请求访问者的 localhost。
+// 用 file:// 或其它静态服务器打开时，回退到本机默认服务。
+function resolveApiBase() {
+  const path = window.location.pathname;
+  const markerIndex = path.indexOf('/gr/');
+  if (/^https?:$/.test(window.location.protocol) && markerIndex >= 0) {
+    return `${window.location.origin}${path.slice(0, markerIndex)}/gr`;
+  }
+  if (/^https?:$/.test(window.location.protocol) && window.location.port === '8082') {
+    return `${window.location.origin}/gr`;
+  }
+  return 'http://localhost:8082/gr';
+}
+const API_BASE = resolveApiBase();
+const MILITARY_TEST_API = `${API_BASE}/offroad/test-dataset`;
 const prefEl = document.getElementById('preference');
 const routeVehicleEl = document.getElementById('route-vehicle');
 const vehicleTypeEl = document.getElementById('vehicle-type');
@@ -439,19 +740,10 @@ const restrictWidthEl = document.getElementById('restrict-width');
 const restrictWeightEl = document.getElementById('restrict-weight');
 const restrictAxleloadEl = document.getElementById('restrict-axleload');
 const restrictHazmatEl = document.getElementById('restrict-hazmat');
-// 军车通过性：最大爬坡（%）、最大涉水深度（m）、可通过桥梁最大承载（t）
-const restrictGradientEl = document.getElementById('restrict-gradient');
-const restrictFordEl = document.getElementById('restrict-ford');
-const restrictBridgeEl = document.getElementById('restrict-bridge');
 const avoidHighwaysEl = document.getElementById('avoid-highways');
 const avoidTollwaysEl = document.getElementById('avoid-tollways');
 const avoidFerriesEl = document.getElementById('avoid-ferries');
-const avoidZoneTypeEl = document.getElementById('avoid-zone-type');
-const drawAvoidEl = document.getElementById('draw-avoid');
-const clearAvoidEl = document.getElementById('clear-avoid');
-const drawGeofenceEl = document.getElementById('draw-geofence');
-const clearGeofenceEl = document.getElementById('clear-geofence');
-const drawHintEl = document.getElementById('draw-hint');
+const avoidZoneListEl = document.getElementById('avoid-zone-list');
 const isoVehicleEl = document.getElementById('iso-vehicle');
 const isoLocationTypeEl = document.getElementById('iso-location-type');
 const isoAvoidHighwaysEl = document.getElementById('iso-avoid-highways');
@@ -464,8 +756,30 @@ const rangeTypeEl = document.getElementById('range-type');
 const rangeValueEl = document.getElementById('range-value');
 const offroadGridEl = document.getElementById('offroad-grid');
 const offroadMaxSlopeEl = document.getElementById('offroad-maxslope');
+const offroadFordDepthEl = document.getElementById('offroad-ford-depth');
 const offroadVehicleEl = document.getElementById('offroad-vehicle');
+const offroadMaxGradientEl = document.getElementById('offroad-max-gradient');
+const offroadWaterModelEl = document.getElementById('offroad-water-model');
+const offroadWaterDomainEl = document.getElementById('offroad-water-domain');
+const offroadWaterScenarioEl = document.getElementById('offroad-water-scenario');
+const offroadWaterMaxLengthEl = document.getElementById('offroad-water-max-length');
+const offroadWaterFlowEl = document.getElementById('offroad-water-flow');
+const offroadWaterBearingEl = document.getElementById('offroad-water-bearing');
+const offroadWaterSoftnessEl = document.getElementById('offroad-water-softness');
+const offroadWaterEntrySlopeEl = document.getElementById('offroad-water-entry-slope');
+const offroadWaterExitSlopeEl = document.getElementById('offroad-water-exit-slope');
+const offroadWaterRiseEl = document.getElementById('offroad-water-rise');
+const offroadWaterWidthEl = document.getElementById('offroad-water-width');
+const offroadVehicleHeightEl = document.getElementById('offroad-vehicle-height');
+const offroadVehicleWidthEl = document.getElementById('offroad-vehicle-width');
+const offroadBridgeLoadEl = document.getElementById('offroad-bridge-load');
+const offroadVehicleWeightEl = document.getElementById('offroad-vehicle-weight');
 const offroadShowBarrierEl = document.getElementById('offroad-showbarrier');
+const offroadShowWaterEl = document.getElementById('offroad-showwater');
+const offroadTestLayerPickerEl = document.getElementById('offroad-test-layer-picker');
+const offroadTestLayerSummaryEl = document.getElementById('offroad-test-layer-summary');
+const offroadTestLayerCountEl = document.getElementById('offroad-test-layer-count');
+const offroadTestLayerOptionsEl = document.getElementById('offroad-test-layer-options');
 const offroadExagEl = document.getElementById('offroad-exag');
 const offroadExagValEl = document.getElementById('offroad-exag-val');
 const offroadActionsEl = document.getElementById('offroad-actions');
@@ -483,11 +797,38 @@ const hybridMilitaryTypeEl = document.getElementById('hybrid-military-type');
 const hybridGridEl = document.getElementById('hybrid-grid');
 const hybridMaxSlopeEl = document.getElementById('hybrid-maxslope');
 const hybridSpeedEl = document.getElementById('hybrid-speed');
+const hybridMaxGradientEl = document.getElementById('hybrid-max-gradient');
+const hybridFordDepthEl = document.getElementById('hybrid-ford-depth');
+const hybridBridgeLoadEl = document.getElementById('hybrid-bridge-load');
+const hybridMaxOffroadRatioEl = document.getElementById('hybrid-max-offroad-ratio');
+const hybridMaxSwitchesEl = document.getElementById('hybrid-max-switches');
+const hybridAllowBypassEl = document.getElementById('hybrid-allow-bypass');
+const hybridWaterModelEl = document.getElementById('hybrid-water-model');
+const hybridWaterDomainEl = document.getElementById('hybrid-water-domain');
+const hybridWaterScenarioEl = document.getElementById('hybrid-water-scenario');
+const hybridWaterMaxLengthEl = document.getElementById('hybrid-water-max-length');
+const hybridWaterFlowEl = document.getElementById('hybrid-water-flow');
+const hybridWaterBearingEl = document.getElementById('hybrid-water-bearing');
+const hybridWaterSoftnessEl = document.getElementById('hybrid-water-softness');
+const hybridWaterEntrySlopeEl = document.getElementById('hybrid-water-entry-slope');
+const hybridWaterExitSlopeEl = document.getElementById('hybrid-water-exit-slope');
+const hybridWaterRiseEl = document.getElementById('hybrid-water-rise');
+const hybridWaterWidthEl = document.getElementById('hybrid-water-width');
+const hybridVehicleHeightEl = document.getElementById('hybrid-vehicle-height');
+const hybridVehicleWidthEl = document.getElementById('hybrid-vehicle-width');
+const hybridVehicleWeightEl = document.getElementById('hybrid-vehicle-weight');
 const hybridStrategyEl = document.getElementById('hybrid-strategy');
 const hybridPtsEl = document.getElementById('hybrid-pts');
 const hybridResultEl = document.getElementById('hybrid-result');
 const hybridActionsEl = document.getElementById('hybrid-actions');
 const hybridCancelEl = document.getElementById('hybrid-cancel');
+const militaryFitEl = document.getElementById('military-fit');
+const militaryShowAllEl = document.getElementById('military-show-all');
+const militaryHideAllEl = document.getElementById('military-hide-all');
+const militaryOpacityEl = document.getElementById('military-opacity');
+const militaryOpacityValEl = document.getElementById('military-opacity-val');
+const militaryLayerControlsEl = document.getElementById('military-layer-controls');
+const militaryLayerStatusEl = document.getElementById('military-layer-status');
 const errorEl = document.getElementById('error');
 const loadingEl = document.getElementById('loading');
 const hintEl = document.getElementById('hint');
@@ -546,8 +887,18 @@ function clearError() {
   errorEl.textContent = '';
 }
 
+function apiRequestError(err, url) {
+  const reason = err && err.message ? err.message : String(err);
+  const pageOrigin = window.location.origin === 'null'
+    ? `file://（${window.location.href}）`
+    : window.location.origin;
+  return '请求失败：' + reason
+    + '\n请求地址：' + url
+    + '\n页面来源：' + pageOrigin
+    + '\n请确认服务已启动且页面地址可访问该接口；浏览器控制台的 Network 面板会显示更具体的连接、跨域或 HTTPS 混用错误。';
+}
+
 // WorldCover 地表覆盖图层：单张影像叠加，渲染成本最低
-const worldCoverToggle = document.getElementById('worldcover-layer');
 const worldCoverLegend = document.getElementById('worldcover-legend');
 let worldCoverLayer = null;
 
@@ -574,12 +925,9 @@ async function setWorldCoverVisible(visible) {
   } catch (error) {
     console.error(error);
     showError('WorldCover 图层加载失败：' + (error && error.message ? error.message : error));
-    worldCoverToggle.checked = false;
     worldCoverLegend.style.display = 'none';
   }
 }
-
-worldCoverToggle.addEventListener('change', () => setWorldCoverVisible(worldCoverToggle.checked));
 
 // 服务端返回 2003 表示该 profile 未在当前实例加载（例如后端还是旧版本或未构建该交通工具图），
 // 此时按 /status 刷新下拉框，并输出实际请求地址便于确认 profile 段
@@ -647,13 +995,17 @@ function ensureTerrain() {
 // 路线规划、等时线使用椭球体（无地形坡度），越野与混合页加载真实地形
 function applyTerrainForTab(tab) {
   if (!viewer) return;
-  if (tab !== 'offroad' && tab !== 'hybrid') {
+  if (tab !== 'offroad' && tab !== 'hybrid' && tab !== 'military') {
     if (!ellipsoidTerrain) ellipsoidTerrain = new Cesium.EllipsoidTerrainProvider();
     viewer.terrainProvider = ellipsoidTerrain;
     return;
   }
   ensureTerrain()
-    .then(provider => { if (viewer && (activeTab === 'offroad' || activeTab === 'hybrid')) viewer.terrainProvider = provider; })
+    .then(provider => {
+      if (viewer && (activeTab === 'offroad' || activeTab === 'hybrid' || activeTab === 'military')) {
+        viewer.terrainProvider = provider;
+      }
+    })
     .catch(e => console.warn('地形服务加载失败，继续使用椭球体：', e));
 }
 
@@ -666,6 +1018,531 @@ function setVerticalExaggeration(value) {
   else viewer.scene.globe.verticalExaggeration = value;
 }
 setVerticalExaggeration(Number(offroadExagEl.value));
+
+// ---------- 军车测试图层 ----------
+let militaryTestCatalog = null;
+let militaryTestLoadPromise = null;
+let militaryFirstFit = true;
+const militaryTestRuntime = new Map();
+const offroadTestRuntime = new Map();
+const offroadTestLayerIds = new Set();
+const MILITARY_EXCLUDED_LAYER_GROUPS = new Set(['开源派生地形']);
+const OFFROAD_BUILTIN_LAYERS = [
+  {
+    id: 'worldcover',
+    label: 'WorldCover 地表覆盖',
+    group: '基础地表',
+    kind: 'worldcover',
+    source: 'ESA WorldCover 2021'
+  }
+];
+const TAIWAN_DYNAMIC_WATER_GROUP = '全台动态涉水 GeoTIFF';
+const TAIWAN_DYNAMIC_WATER_BBOX = [118.15, 21.8, 122.1, 26.4];
+const OFFROAD_WATER_SCENARIO_LABELS = {
+  normal: '正常水位',
+  flood: '洪水',
+  'high-flow': '高速水流',
+  'soft-bed': '软河床',
+  'rising-water': '涨水'
+};
+const OFFROAD_WATER_FIELD_LAYERS = [
+  {
+    id: 'water-field-bed-elevation',
+    label: '河床高程',
+    unit: 'm',
+    defaultFile: 'bed-elevation.png'
+  },
+  {
+    id: 'water-field-depth',
+    label: '水深',
+    unit: 'm',
+    defaultFile: 'water-depth-normal.png',
+    scenarioFiles: {
+      flood: 'water-depth-flood.png',
+      'rising-water': 'water-depth-rising.png'
+    }
+  },
+  {
+    id: 'water-field-flow',
+    label: '流速',
+    unit: 'm/s',
+    defaultFile: 'flow-normal.png',
+    scenarioFiles: {
+      'high-flow': 'flow-high.png'
+    }
+  },
+  {
+    id: 'water-field-bearing',
+    label: '河床承载力',
+    unit: 'kPa',
+    defaultFile: 'bearing-normal.png',
+    scenarioFiles: {
+      'soft-bed': 'bearing-soft.png'
+    }
+  },
+  {
+    id: 'water-field-softness',
+    label: '软化程度',
+    unit: '0~1',
+    defaultFile: 'softness-normal.png',
+    scenarioFiles: {
+      'soft-bed': 'softness-soft.png'
+    }
+  },
+  {
+    id: 'water-field-rise',
+    label: '水位上涨速度',
+    unit: 'm/h',
+    defaultFile: 'water-rise.png'
+  }
+];
+const MILITARY_DEFAULT_LAYERS = new Set([
+  'open-gebco-depth',
+  'synthetic-inland-water-depth',
+  'synthetic-roads',
+  'mission-zones'
+]);
+
+function militarySourceBadge(layer) {
+  if (String(layer.id || '').startsWith('water-field-')) return '场景';
+  const source = String(layer.source || '');
+  return /synthetic|fixture/i.test(source) ? '合成' : '开源';
+}
+
+function renderMilitaryTestControls(catalog) {
+  if (!catalog || !Array.isArray(catalog.layers)) {
+    throw new Error('图层目录格式无效：缺少 layers 数组');
+  }
+  const bbox = Array.isArray(catalog.bbox)
+    ? catalog.bbox
+    : catalog.bbox_wgs84;
+  if (!Array.isArray(bbox) || bbox.length < 4) {
+    throw new Error('图层目录格式无效：缺少 bbox');
+  }
+  catalog.bbox = bbox;
+  const groups = new Map();
+  catalog.layers
+    .filter(layer => !MILITARY_EXCLUDED_LAYER_GROUPS.has(layer.group))
+    .forEach(layer => {
+      if (!groups.has(layer.group)) groups.set(layer.group, []);
+      groups.get(layer.group).push(layer);
+    });
+  militaryLayerControlsEl.innerHTML = Array.from(groups.entries()).map(([group, layers]) => {
+    const items = layers.map(layer => {
+      const domId = `military-layer-${layer.id.replace(/[^a-z0-9_-]/gi, '-')}`;
+      return `<div class="layer-item">
+        <input type="checkbox" id="${domId}" data-military-layer="${escapeHtml(layer.id)}"
+          ${MILITARY_DEFAULT_LAYERS.has(layer.id) ? 'checked' : ''} />
+        <label for="${domId}">${escapeHtml(layer.label)}</label>
+        <span class="src">${militarySourceBadge(layer)}</span>
+      </div>`;
+    }).join('');
+    return `<section class="layer-group"><h2>${escapeHtml(group)}</h2>${items}</section>`;
+  }).join('');
+
+  militaryLayerControlsEl.querySelectorAll('[data-military-layer]').forEach(input => {
+    input.addEventListener('change', () => {
+      setMilitaryTestLayerVisible(input.dataset.militaryLayer, input.checked);
+    });
+  });
+}
+
+function visibleMilitaryTestLayers(catalog) {
+  return (catalog && Array.isArray(catalog.layers) ? catalog.layers : [])
+    .filter(layer => !MILITARY_EXCLUDED_LAYER_GROUPS.has(layer.group));
+}
+
+function offroadPickableLayers(catalog) {
+  const scenario = offroadWaterScenarioEl.value || 'normal';
+  const waterFields = OFFROAD_WATER_FIELD_LAYERS.map(layer => ({
+    id: layer.id,
+    label: layer.label,
+    group: '涉水字段（场景主控）',
+    kind: 'imagery',
+    url: `water/taiwan-dynamic-water/preview/${layer.scenarioFiles?.[scenario] || layer.defaultFile}`,
+    bbox: TAIWAN_DYNAMIC_WATER_BBOX,
+    alpha: 0.65,
+    unit: layer.unit,
+    source: 'Dynamic water field'
+  }));
+  const otherLayers = visibleMilitaryTestLayers(catalog)
+    .filter(layer => layer.group !== TAIWAN_DYNAMIC_WATER_GROUP);
+  return [...OFFROAD_BUILTIN_LAYERS, ...waterFields, ...otherLayers];
+}
+
+function updateOffroadTestLayerSummary() {
+  const count = offroadTestLayerIds.size;
+  offroadTestLayerCountEl.textContent = String(count);
+  if (!count) {
+    offroadTestLayerSummaryEl.textContent = '选择测试图层';
+    return;
+  }
+  if (count === 1) {
+    const layerId = Array.from(offroadTestLayerIds)[0];
+    const layer = offroadPickableLayers(militaryTestCatalog).find(item => item.id === layerId);
+    offroadTestLayerSummaryEl.textContent = layer?.label || layerId;
+    return;
+  }
+  offroadTestLayerSummaryEl.textContent = `已选 ${count} 个图层`;
+}
+
+function renderOffroadTestLayerPicker(catalog) {
+  const layers = offroadPickableLayers(catalog);
+  const availableIds = new Set(layers.map(layer => layer.id));
+  offroadTestLayerIds.forEach(layerId => {
+    if (!availableIds.has(layerId)) offroadTestLayerIds.delete(layerId);
+  });
+  updateOffroadTestLayerSummary();
+  if (!layers.length) {
+    offroadTestLayerOptionsEl.innerHTML = '<div class="layer-status">军车测试层暂无可选图层</div>';
+    return;
+  }
+  const groups = new Map();
+  layers.forEach(layer => {
+    if (!groups.has(layer.group)) groups.set(layer.group, []);
+    groups.get(layer.group).push(layer);
+  });
+  const groupHtml = Array.from(groups.entries()).map(([group, items]) => `
+    <section class="layer-group">
+      <h2>${escapeHtml(group)}</h2>
+      ${items.map(layer => {
+        const domId = `offroad-test-layer-${layer.id.replace(/[^a-z0-9_-]/gi, '-')}`;
+        return `<div class="layer-item">
+          <input type="checkbox" id="${domId}" data-offroad-test-layer="${escapeHtml(layer.id)}"
+            ${offroadTestLayerIds.has(layer.id) ? 'checked' : ''} />
+          <label for="${domId}">${escapeHtml(layer.label)}</label>
+          <span class="src">${militarySourceBadge(layer)}</span>
+        </div>`;
+      }).join('')}
+    </section>
+  `).join('');
+  offroadTestLayerOptionsEl.innerHTML = `
+    <div class="layer-picker-toolbar">
+      <span>当前场景：${escapeHtml(OFFROAD_WATER_SCENARIO_LABELS[offroadWaterScenarioEl.value] || offroadWaterScenarioEl.value)} · 字段显示</span>
+      <button type="button" data-offroad-test-layer-clear>清空</button>
+    </div>
+    ${groupHtml}
+  `;
+}
+
+async function ensureMilitaryTestCatalog() {
+  if (militaryTestCatalog) return militaryTestCatalog;
+  if (militaryTestLoadPromise) return militaryTestLoadPromise;
+  militaryTestLoadPromise = fetch(`${MILITARY_TEST_API}/preview/layer_catalog.json`, { cache: 'no-store' })
+    .then(response => {
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return response.json();
+    })
+    .then(catalog => {
+      militaryTestCatalog = catalog;
+      renderMilitaryTestControls(catalog);
+      renderOffroadTestLayerPicker(catalog);
+      militaryLayerStatusEl.textContent =
+        `测试区 ${catalog.bbox[0]}, ${catalog.bbox[1]} ~ ${catalog.bbox[2]}, ${catalog.bbox[3]}`;
+      return catalog;
+    })
+    .catch(error => {
+      militaryTestLoadPromise = null;
+      militaryLayerControlsEl.innerHTML = '<div class="layer-status">测试图层目录加载失败</div>';
+      offroadTestLayerOptionsEl.innerHTML = '<div class="layer-status">测试图层目录加载失败</div>';
+      showError('军车测试图层加载失败：' + (error && error.message ? error.message : error));
+      throw error;
+    });
+  return militaryTestLoadPromise;
+}
+
+async function setOffroadTestLayerVisible(layerId, visible) {
+  if (layerId === 'worldcover') {
+    await setWorldCoverVisible(visible);
+    return;
+  }
+  await ensureMilitaryTestCatalog();
+  let runtime = offroadTestRuntime.get(layerId);
+  if (!runtime) {
+    runtime = {};
+    offroadTestRuntime.set(layerId, runtime);
+  }
+  runtime.definition = offroadPickableLayers(militaryTestCatalog)
+    .find(item => item.id === layerId);
+  removeMilitaryRuntimeLayer(runtime);
+  if (!visible || !viewer || activeTab !== 'offroad') return;
+
+  const layer = runtime.definition;
+  if (!layer) return;
+  try {
+    if (layer.kind === 'imagery') {
+      runtime.imageryLayer = viewer.imageryLayers.addImageryProvider(
+        new Cesium.SingleTileImageryProvider({
+          url: `${MILITARY_TEST_API}/${layer.url}`,
+          rectangle: Cesium.Rectangle.fromDegrees(...layer.bbox)
+        })
+      );
+      runtime.imageryLayer.alpha = layer.alpha ?? 0.65;
+    } else if (layer.kind === 'geojson') {
+      await createMilitaryGeoJsonLayer(layer, runtime);
+    }
+  } catch (error) {
+    removeMilitaryRuntimeLayer(runtime);
+    showError(`${layer.label} 加载失败：${error && error.message ? error.message : error}`);
+  }
+}
+
+async function applyOffroadTestLayerStates() {
+  await ensureMilitaryTestCatalog();
+  for (const layerId of offroadTestLayerIds) {
+    await setOffroadTestLayerVisible(layerId, true);
+  }
+}
+
+async function refreshOffroadWaterFieldLayers() {
+  await ensureMilitaryTestCatalog();
+  renderOffroadTestLayerPicker(militaryTestCatalog);
+  if (activeTab !== 'offroad') return;
+  for (const layerId of offroadTestLayerIds) {
+    if (layerId.startsWith('water-field-')) {
+      await setOffroadTestLayerVisible(layerId, true);
+    }
+  }
+}
+
+function clearOffroadTestLayers(uncheck = false) {
+  offroadTestRuntime.forEach(removeMilitaryRuntimeLayer);
+  offroadTestRuntime.clear();
+  setWorldCoverVisible(false);
+  if (uncheck) {
+    offroadTestLayerIds.clear();
+    offroadTestLayerOptionsEl.querySelectorAll('[data-offroad-test-layer]')
+      .forEach(input => { input.checked = false; });
+    updateOffroadTestLayerSummary();
+  }
+}
+
+function removeMilitaryRuntimeLayer(runtime) {
+  if (!runtime || !viewer) return;
+  if (runtime.imageryLayer) {
+    viewer.imageryLayers.remove(runtime.imageryLayer, true);
+    runtime.imageryLayer = null;
+  }
+  if (runtime.dataSource) {
+    viewer.dataSources.remove(runtime.dataSource, true);
+    runtime.dataSource = null;
+  }
+  (runtime.extraEntities || []).forEach(entity => viewer.entities.remove(entity));
+  runtime.extraEntities = [];
+}
+
+function clearMilitaryTestLayers(uncheck = false) {
+  militaryTestRuntime.forEach(removeMilitaryRuntimeLayer);
+  militaryTestRuntime.clear();
+  if (uncheck) {
+    militaryLayerControlsEl.querySelectorAll('[data-military-layer]').forEach(input => {
+      input.checked = false;
+    });
+  }
+}
+
+function applyMilitaryOpacity() {
+  const multiplier = Number(militaryOpacityEl.value);
+  militaryOpacityValEl.textContent = `${Math.round(multiplier * 100)}%`;
+  militaryTestRuntime.forEach(runtime => {
+    if (runtime.imageryLayer && runtime.definition) {
+      runtime.imageryLayer.alpha = Math.min(1, (runtime.definition.alpha ?? 0.65) * multiplier);
+    }
+  });
+}
+
+function entityPropertyValues(entity) {
+  const result = {};
+  if (!entity.properties) return result;
+  const time = Cesium.JulianDate.now();
+  entity.properties.propertyNames.forEach(name => {
+    const value = entity.properties[name].getValue(time);
+    if (value != null && value !== '') result[name] = String(value);
+  });
+  return result;
+}
+
+function osmLayerColor(props) {
+  if (props.military || props.access === 'military') return Cesium.Color.fromCssColorString('#a3268d');
+  if (props.ford != null) return Cesium.Color.fromCssColorString('#0891b2');
+  if (props.bridge === 'yes' || props.bridge === 'viaduct') return Cesium.Color.fromCssColorString('#2563eb');
+  if (props.maxheight || props.maxweight || props.maxwidth || props.maxaxleload) {
+    return Cesium.Color.fromCssColorString('#d97706');
+  }
+  return Cesium.Color.fromCssColorString('#6b7280');
+}
+
+function syntheticRoadColor(props) {
+  const colors = {
+    'bridge-low-load': '#c62828',
+    'bridge-high-load': '#2e7d32',
+    'ford-shallow': '#0891b2',
+    'ford-deep': '#1565c0',
+    'military-access': '#a3268d',
+    'tunnel-clearance': '#ef6c00',
+    'road-gradient': '#8e0000'
+  };
+  return Cesium.Color.fromCssColorString(colors[props.test_case] || '#5b6470');
+}
+
+function styleMilitaryDataSource(dataSource, layer) {
+  const time = Cesium.JulianDate.now();
+  const extraEntities = [];
+  dataSource.entities.values.forEach(entity => {
+    entity.militaryTestLayerId = layer.id;
+    entity.militaryTestLayerLabel = layer.label;
+    const props = entityPropertyValues(entity);
+    if (layer.style_hint === 'osm-restrictions') {
+      if (entity.polyline) {
+        const color = osmLayerColor(props);
+        entity.polyline.width = props.military ? 4 : (props.ford || props.bridge === 'yes' ? 2.8 : 1.5);
+        entity.polyline.material = color.withAlpha(props.military || props.ford || props.bridge === 'yes' ? 0.9 : 0.35);
+      }
+    } else if (layer.style_hint === 'synthetic-roads') {
+      const color = syntheticRoadColor(props);
+      if (entity.polyline) {
+        entity.polyline.width = 5;
+        entity.polyline.material = color;
+        const positions = entity.polyline.positions.getValue(time);
+        if (positions && positions.length) {
+          const midpoint = positions[Math.floor(positions.length / 2)];
+          const carto = Cesium.Cartographic.fromCartesian(midpoint);
+          const mapped = toMapCoord(
+            Cesium.Math.toDegrees(carto.latitude),
+            Cesium.Math.toDegrees(carto.longitude));
+          const labelEntity = viewer.entities.add({
+            position: Cesium.Cartesian3.fromDegrees(mapped[1], mapped[0]),
+            label: {
+              text: props.name || layer.label,
+              font: '12px sans-serif',
+              fillColor: Cesium.Color.WHITE,
+              outlineColor: Cesium.Color.BLACK,
+              outlineWidth: 2,
+              style: Cesium.LabelStyle.FILL_AND_OUTLINE,
+              pixelOffset: new Cesium.Cartesian2(0, -16),
+              disableDepthTestDistance: Number.POSITIVE_INFINITY
+            }
+          });
+          labelEntity.militaryTestLayerId = layer.id;
+          labelEntity.militaryTestLayerLabel = layer.label;
+          extraEntities.push(labelEntity);
+        }
+      }
+    } else if (layer.style_hint === 'mission-zones' && entity.polygon) {
+      const noGo = props.kind === 'no_go';
+      const color = Cesium.Color.fromCssColorString(noGo ? '#d93025' : '#2e7d32');
+      entity.polygon.material = color.withAlpha(noGo ? 0.28 : 0.12);
+      entity.polygon.outline = true;
+      entity.polygon.outlineColor = color.withAlpha(0.95);
+      entity.polygon.outlineWidth = 2;
+    } else if (layer.style_hint === 'checkpoints') {
+      const sequence = Number(props.sequence) || 0;
+      const color = sequence === 2
+        ? Cesium.Color.fromCssColorString('#f9a825')
+        : Cesium.Color.fromCssColorString('#7b1fa2');
+      entity.point = new Cesium.PointGraphics({
+        pixelSize: 12,
+        color,
+        outlineColor: Cesium.Color.WHITE,
+        outlineWidth: 2,
+        heightReference: Cesium.HeightReference.CLAMP_TO_GROUND
+      });
+      entity.label = new Cesium.LabelGraphics({
+        text: `${sequence}. ${props.name || '检查点'}`,
+        font: '12px sans-serif',
+        fillColor: Cesium.Color.WHITE,
+        outlineColor: Cesium.Color.BLACK,
+        outlineWidth: 2,
+        style: Cesium.LabelStyle.FILL_AND_OUTLINE,
+        pixelOffset: new Cesium.Cartesian2(0, -18),
+        heightReference: Cesium.HeightReference.CLAMP_TO_GROUND
+      });
+    }
+  });
+  return extraEntities;
+}
+
+async function createMilitaryGeoJsonLayer(layer, runtime) {
+  const response = await fetch(`${MILITARY_TEST_API}/${layer.url}`);
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const data = await response.json();
+  const dataSource = await Cesium.GeoJsonDataSource.load(data, {
+    clampToGround: true,
+    markerSize: 8,
+    markerColor: Cesium.Color.fromCssColorString('#5b6470'),
+    stroke: Cesium.Color.fromCssColorString('#6b7280'),
+    strokeWidth: 2,
+    fill: Cesium.Color.TRANSPARENT
+  });
+  runtime.extraEntities = styleMilitaryDataSource(dataSource, layer);
+  await viewer.dataSources.add(dataSource);
+  runtime.dataSource = dataSource;
+}
+
+async function setMilitaryTestLayerVisible(layerId, visible) {
+  await ensureMilitaryTestCatalog();
+  let runtime = militaryTestRuntime.get(layerId);
+  if (!runtime) {
+    runtime = { definition: militaryTestCatalog.layers.find(item => item.id === layerId) };
+    militaryTestRuntime.set(layerId, runtime);
+  }
+  removeMilitaryRuntimeLayer(runtime);
+  if (!visible || !viewer || activeTab !== 'military') return;
+
+  const layer = runtime.definition;
+  if (!layer) return;
+  try {
+    if (layer.kind === 'imagery') {
+      const alpha = Math.min(1, (layer.alpha ?? 0.65) * Number(militaryOpacityEl.value));
+      runtime.imageryLayer = viewer.imageryLayers.addImageryProvider(
+        new Cesium.SingleTileImageryProvider({
+          url: `${MILITARY_TEST_API}/${layer.url}`,
+          rectangle: Cesium.Rectangle.fromDegrees(...layer.bbox)
+        })
+      );
+      runtime.imageryLayer.alpha = alpha;
+    } else if (layer.kind === 'geojson') {
+      militaryLayerStatusEl.textContent = `正在加载 ${layer.label}…`;
+      await createMilitaryGeoJsonLayer(layer, runtime);
+      militaryLayerStatusEl.textContent = `${layer.label} 已加载`;
+    }
+  } catch (error) {
+    removeMilitaryRuntimeLayer(runtime);
+    militaryLayerStatusEl.textContent = `${layer.label} 加载失败`;
+    showError(`${layer.label} 加载失败：${error && error.message ? error.message : error}`);
+  }
+}
+
+async function applyMilitaryTestLayerStates() {
+  await ensureMilitaryTestCatalog();
+  const inputs = Array.from(
+    militaryLayerControlsEl.querySelectorAll('[data-military-layer]'));
+  for (const input of inputs) {
+    await setMilitaryTestLayerVisible(input.dataset.militaryLayer, input.checked);
+  }
+}
+
+function fitMilitaryTestArea() {
+  const bbox = militaryTestCatalog && militaryTestCatalog.bbox;
+  if (!bbox || !viewer) return;
+  viewer.camera.flyTo({
+    destination: Cesium.Rectangle.fromDegrees(bbox[0], bbox[1], bbox[2], bbox[3]),
+    duration: 1.0
+  });
+}
+
+function showMilitaryFeature(entity) {
+  const props = entityPropertyValues(entity);
+  const important = Object.entries(props)
+    .filter(([key]) => !['osm_id', 'osm_type', 'source'].includes(key))
+    .slice(0, 14);
+  militaryLayerStatusEl.innerHTML =
+    `<strong>${escapeHtml(entity.militaryTestLayerLabel || '测试要素')}</strong>` +
+    (important.length
+      ? `<br>${important.map(([key, value]) =>
+          `${escapeHtml(key)}=${escapeHtml(value)}`).join(' · ')}`
+      : '');
+}
 
 // ---------- 底图 ----------
 // OSM 瓦片走后端代理接口并落盘缓存（首次访问联网拉取，之后直接读本地文件）；
@@ -718,6 +1595,7 @@ const isoEntities = [];
 const offroadEntities = []; // 起终点标记
 const offroadShapes = [];   // 路径
 const offroadBarriers = []; // 障碍区域，单独存放以便显隐切换
+const offroadWaterMarkers = []; // 水深采样点，单独存放以便显隐切换
 // 混合路由页使用独立状态，避免与纯越野页互相覆盖
 let hybridPoints = [];      // WGS84 [lat, lng]
 const hybridEntities = [];
@@ -967,111 +1845,301 @@ function renderOffroadMarkers() {
     : '起点/终点：在地球上点击选点';
 }
 
-// ---------- 避让区域 / 业务围栏 ----------
-let drawMode = null;        // 'avoid' | 'geofence'
-let drawFirstCorner = null; // 首次点击的 WGS84 角点 [lat, lon]
-let avoidZones = [];        // [{ label, bbox }]
-let geofence = null;        // { bbox }
+// ---------- 避让区域 ----------
+let drawMode = null;        // 'avoid'
+let avoidDraftRing = [];    // 绘制中的 WGS84 顶点 [lat, lon]
+let avoidZones = [];        // [{ id, name, ring }]，ring 为闭合 GeoJSON [lon, lat]
+let avoidZoneSerial = 0;
 let avoidZoneEntities = [];
-let geofenceEntity = null;
+let avoidDraftEntities = [];
 
-function bboxOf(a, b) {
+function avoidManagerForTab(tab = activeTab) {
+  return document.querySelector(`#tab-${tab} [data-avoid-manager]`);
+}
+
+function activeAvoidManager() {
+  return avoidManagerForTab(activeTab);
+}
+
+function activeAvoidHint() {
+  const manager = activeAvoidManager();
+  return manager ? manager.querySelector('[data-draw-hint]') : null;
+}
+
+function buildAvoidPolygonsGeometry() {
+  if (!avoidZones.length) return null;
   return {
-    west: Math.min(a[1], b[1]),
-    south: Math.min(a[0], b[0]),
-    east: Math.max(a[1], b[1]),
-    north: Math.max(a[0], b[0])
+    type: 'MultiPolygon',
+    coordinates: avoidZones.map(z => [z.ring])
   };
 }
 
-function bboxRing(b) {
-  return [
-    [b.west, b.south], [b.east, b.south],
-    [b.east, b.north], [b.west, b.north],
-    [b.west, b.south]
-  ];
+function avoidZoneDisplayName(zone, index = avoidZones.indexOf(zone)) {
+  const name = String(zone?.name || '').trim();
+  return name || `避让区域 ${index + 1}`;
 }
 
-function rectEntity(bbox, color, fillAlpha, label) {
+function nextAvoidZoneName() {
+  const used = new Set(avoidZones.map(zone => String(zone.name || '').trim()));
+  let number = avoidZoneSerial + 1;
+  while (used.has(`避让区域 ${number}`)) number++;
+  avoidZoneSerial = number;
+  return `避让区域 ${number}`;
+}
+
+function renderAvoidZoneManager() {
+  if (!avoidZoneListEl) return;
+  if (!avoidZones.length) {
+    avoidZoneListEl.innerHTML = '<div class="avoid-zone-empty">暂无避让区域</div>';
+    return;
+  }
+  avoidZoneListEl.innerHTML = avoidZones.map((zone, index) => `
+    <div class="avoid-zone-item" data-avoid-zone-id="${escapeHtml(zone.id)}">
+      <div class="avoid-zone-item-head">
+        <input type="text" maxlength="60" value="${escapeHtml(avoidZoneDisplayName(zone, index))}"
+               data-avoid-zone-name="${escapeHtml(zone.id)}" aria-label="避让区域名称" />
+        <button class="act secondary" type="button" data-delete-avoid="${escapeHtml(zone.id)}">删除</button>
+      </div>
+      <div class="avoid-zone-item-meta">区域 ${index + 1} · ${Math.max(0, (zone.ring?.length || 0) - 1)} 个顶点</div>
+    </div>
+  `).join('');
+}
+
+function updateAvoidZoneSummaries() {
+  const labels = avoidZones.map((zone, index) => avoidZoneDisplayName(zone, index));
+  document.querySelectorAll('[data-avoid-zone-summary]').forEach(el => {
+    el.textContent = labels.length
+      ? `已添加 ${labels.length} 个：${labels.join('、')}`
+      : '未设置避让区域';
+    el.classList.toggle('has-zones', labels.length > 0);
+  });
+}
+
+function polygonEntity(ring, color, fillAlpha, label) {
   const flat = [];
-  bboxRing(bbox).forEach(p => { const m = toMapCoord(p[1], p[0]); flat.push(m[1], m[0]); });
+  ring.forEach(p => { const m = toMapCoord(p[1], p[0]); flat.push(m[1], m[0]); });
   return viewer.entities.add({
     polygon: {
       hierarchy: Cesium.Cartesian3.fromDegreesArray(flat),
       material: color.withAlpha(fillAlpha),
       outline: true,
-      outlineColor: color
+      outlineColor: color,
+      classificationType: Cesium.ClassificationType.TERRAIN
     },
     description: label
   });
 }
 
-function renderAvoidZonesAndFence() {
+function renderAvoidZones() {
   avoidZoneEntities.forEach(e => viewer.entities.remove(e));
-  avoidZoneEntities = avoidZones.map(z =>
-    rectEntity(z.bbox, Cesium.Color.fromCssColorString('#d93025'), 0.18, z.label));
-  if (geofenceEntity) { viewer.entities.remove(geofenceEntity); geofenceEntity = null; }
-  if (geofence) geofenceEntity = rectEntity(geofence.bbox, Cesium.Color.fromCssColorString('#1e8e3e'), 0.06, '业务围栏');
+  avoidZoneEntities = avoidZones.map((zone, index) =>
+    polygonEntity(zone.ring, Cesium.Color.fromCssColorString('#d93025'), 0.18, avoidZoneDisplayName(zone, index)));
+  updateAvoidZoneSummaries();
 }
 
-function startDraw(mode) {
-  drawMode = mode;
-  drawFirstCorner = null;
-  drawHintEl.style.display = 'block';
-  drawHintEl.textContent = (mode === 'avoid' ? '避让区域：' : '业务围栏：') + '点击两个对角点完成框选';
+function setAvoidFinishEnabled(enabled) {
+  document.querySelectorAll('[data-finish-avoid]').forEach(el => { el.disabled = true; });
+  const activeButton = activeAvoidManager()?.querySelector('[data-finish-avoid]');
+  if (activeButton) activeButton.disabled = !enabled;
+}
+
+function renderAvoidDraft() {
+  removeEntities(avoidDraftEntities);
+  if (!avoidDraftRing.length) return;
+  avoidDraftRing.forEach((p, i) => {
+    avoidDraftEntities.push(pointEntity(
+      p[0], p[1], Cesium.Color.fromCssColorString('#d93025'), String(i + 1)));
+  });
+  if (avoidDraftRing.length >= 2) {
+    avoidDraftEntities.push(viewer.entities.add({
+      polyline: {
+        positions: ringPositions(avoidDraftRing),
+        width: 2,
+        clampToGround: true,
+        material: Cesium.Color.fromCssColorString('#d93025')
+      }
+    }));
+  }
+  if (avoidDraftRing.length >= 3) {
+    avoidDraftEntities.push(viewer.entities.add({
+      polygon: {
+        hierarchy: ringPositions(avoidDraftRing),
+        material: Cesium.Color.fromCssColorString('#d93025').withAlpha(0.08),
+        classificationType: Cesium.ClassificationType.TERRAIN
+      }
+    }));
+  }
+}
+
+function cross2(a, b, c) {
+  return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+}
+
+function pointOnSegment(a, b, p) {
+  return Math.min(a[0], b[0]) - 1e-12 <= p[0] && p[0] <= Math.max(a[0], b[0]) + 1e-12
+    && Math.min(a[1], b[1]) - 1e-12 <= p[1] && p[1] <= Math.max(a[1], b[1]) + 1e-12;
+}
+
+function segmentsIntersect(a, b, c, d) {
+  const eps = 1e-12;
+  const abC = cross2(a, b, c);
+  const abD = cross2(a, b, d);
+  const cdA = cross2(c, d, a);
+  const cdB = cross2(c, d, b);
+  if (((abC > eps && abD < -eps) || (abC < -eps && abD > eps))
+      && ((cdA > eps && cdB < -eps) || (cdA < -eps && cdB > eps))) {
+    return true;
+  }
+  return (Math.abs(abC) <= eps && pointOnSegment(a, b, c))
+    || (Math.abs(abD) <= eps && pointOnSegment(a, b, d))
+    || (Math.abs(cdA) <= eps && pointOnSegment(c, d, a))
+    || (Math.abs(cdB) <= eps && pointOnSegment(c, d, b));
+}
+
+function signedRingArea(ring) {
+  let area = 0;
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i];
+    const b = ring[(i + 1) % ring.length];
+    area += a[0] * b[1] - b[0] * a[1];
+  }
+  return area / 2;
+}
+
+function normalizeAvoidRing(points) {
+  const openRing = points.map(([lat, lon]) => [lon, lat]);
+  if (signedRingArea(openRing) < 0) openRing.reverse();
+  const ring = openRing.map(p => p.slice());
+  ring.push(ring[0].slice());
+  return ring;
+}
+
+function validateAvoidRing(ring) {
+  const openRing = ring.slice(0, -1);
+  if (openRing.length < 3) return '至少需要 3 个顶点';
+  if (Math.abs(signedRingArea(openRing)) < 1e-10) return '多边形面积过小';
+  for (let i = 0; i < openRing.length; i++) {
+    for (let j = i + 1; j < openRing.length; j++) {
+      if (Math.abs(openRing[i][0] - openRing[j][0]) < 1e-12
+          && Math.abs(openRing[i][1] - openRing[j][1]) < 1e-12) {
+        return '多边形存在重复顶点';
+      }
+    }
+  }
+  for (let i = 0; i < openRing.length; i++) {
+    const a = openRing[i];
+    const b = openRing[(i + 1) % openRing.length];
+    for (let j = i + 1; j < openRing.length; j++) {
+      if (j === i + 1 || (i === 0 && j === openRing.length - 1)) continue;
+      const c = openRing[j];
+      const d = openRing[(j + 1) % openRing.length];
+      if (segmentsIntersect(a, b, c, d)) return '多边形边界不能自相交';
+    }
+  }
+  return null;
+}
+
+function startDraw() {
+  if (!activeAvoidManager()) {
+    showError('当前页签不支持避让区域');
+    return;
+  }
+  cancelDraw();
+  drawMode = 'avoid';
+  avoidDraftRing = [];
+  setAvoidFinishEnabled(false);
+  const hint = activeAvoidHint();
+  if (hint) {
+    hint.style.display = 'block';
+    hint.textContent = '避让区域：点击地图添加顶点，至少 3 个后点“完成”';
+  }
 }
 
 function cancelDraw() {
   drawMode = null;
-  drawFirstCorner = null;
-  drawHintEl.style.display = 'none';
+  avoidDraftRing = [];
+  removeEntities(avoidDraftEntities);
+  document.querySelectorAll('[data-draw-hint]').forEach(el => { el.style.display = 'none'; });
+  setAvoidFinishEnabled(false);
+}
+
+function addAvoidVertex(wgs) {
+  const point = [wgs[0], wgs[1]];
+  const last = avoidDraftRing[avoidDraftRing.length - 1];
+  if (last && Math.abs(last[0] - point[0]) < 1e-10 && Math.abs(last[1] - point[1]) < 1e-10) {
+    return;
+  }
+  avoidDraftRing.push(point);
+  renderAvoidDraft();
+  setAvoidFinishEnabled(avoidDraftRing.length >= 3);
+  const hint = activeAvoidHint();
+  if (hint) {
+    hint.style.display = 'block';
+    hint.textContent = `已添加 ${avoidDraftRing.length} 个顶点，继续点击或点“完成”`;
+  }
+  clearError();
+}
+
+function finishAvoidDrawing() {
+  if (drawMode !== 'avoid') return;
+  if (avoidDraftRing.length < 3) {
+    showError('避让区域至少需要 3 个顶点');
+    return;
+  }
+  const ring = normalizeAvoidRing(avoidDraftRing);
+  const error = validateAvoidRing(ring);
+  if (error) {
+    showError(error);
+    return;
+  }
+  const name = nextAvoidZoneName();
+  avoidZones.push({
+    id: `avoid-zone-${avoidZoneSerial}`,
+    name,
+    ring
+  });
+  cancelDraw();
+  renderAvoidZones();
+  renderAvoidZoneManager();
+  clearError();
+  recomputeActivePath();
 }
 
 function finishDraw(wgs) {
-  if (!drawFirstCorner) {
-    drawFirstCorner = wgs.slice();
-    drawHintEl.textContent = '再点击一次确定矩形对角点';
-    return;
-  }
-  const bbox = bboxOf(drawFirstCorner, wgs);
-  if (bbox.east - bbox.west < 1e-6 || bbox.north - bbox.south < 1e-6) {
-    showError('框选区域过小，请重新选择对角点');
-    return;
-  }
-  if (drawMode === 'avoid') {
-    avoidZones.push({ label: avoidZoneTypeEl.options[avoidZoneTypeEl.selectedIndex].text, bbox });
-  } else {
-    geofence = { bbox };
-  }
-  cancelDraw();
-  renderAvoidZonesAndFence();
-  clearError();
-  if (routePoints.length >= 2) computeRoute();
+  if (drawMode === 'avoid') addAvoidVertex(wgs);
 }
 
 function clearAvoidZones() {
+  if (drawMode === 'avoid') cancelDraw();
   avoidZoneEntities.forEach(e => viewer.entities.remove(e));
   avoidZoneEntities = [];
   avoidZones = [];
+  updateAvoidZoneSummaries();
+  renderAvoidZoneManager();
 }
 
-function clearGeofence() {
-  if (geofenceEntity) { viewer.entities.remove(geofenceEntity); geofenceEntity = null; }
-  geofence = null;
+function removeAvoidZone(id) {
+  const index = avoidZones.findIndex(zone => zone.id === id);
+  if (index < 0) return;
+  avoidZones.splice(index, 1);
+  renderAvoidZones();
+  renderAvoidZoneManager();
 }
 
-function clearOverlays() {
+function clearOverlays({ preserveAvoidZones = false } = {}) {
   removeEntities(routeEntities);
   if (routeLineEntity) { viewer.entities.remove(routeLineEntity); routeLineEntity = null; }
   removeEntities(isoEntities);
   removeEntities(offroadEntities);
   removeEntities(offroadShapes);
   removeEntities(offroadBarriers);
+  removeEntities(offroadWaterMarkers);
   removeEntities(hybridEntities);
   removeEntities(hybridShapes);
+  clearOffroadTestLayers();
+  clearMilitaryTestLayers();
   removeOffroadHoverMarker();
-  clearAvoidZones();
-  clearGeofence();
+  if (!preserveAvoidZones) clearAvoidZones();
   cancelDraw();
   routePoints = [];
   resetRouteSlots(null, null);
@@ -1125,17 +2193,26 @@ function routeRecompute() {
   if (activeTab === 'route' && routePoints.length >= 2) computeRoute();
 }
 
-// 不同交通工具支持的选项不同：避让要素仅驾车类有效，车辆限制仅货车有效，通过性仅军车有效
+function recomputeActivePath() {
+  if (activeTab === 'route' && routePoints.length >= 2) computeRoute();
+  else if (activeTab === 'offroad' && offroadPoints.length === 2) computeOffroad();
+  else if (activeTab === 'hybrid' && hybridPoints.length === 2) computeHybrid();
+}
+
+// 不同交通工具支持的选项不同：避让要素仅驾车类有效，车辆限制仅货车和军车有效
 function updateRouteOptionAvailability() {
   const profile = routeVehicleEl.value;
   const isDriving = profile.startsWith('driving-');
   const isHgv = profile === 'driving-hgv';
   const isMilitary = profile === 'driving-military';
+  const supportsVehicleRestrictions = isHgv || isMilitary;
   [avoidHighwaysEl, avoidTollwaysEl, avoidFerriesEl].forEach(el => { el.disabled = !isDriving; });
   vehicleTypeEl.disabled = !isHgv;
-  [restrictHeightEl, restrictWidthEl, restrictWeightEl, restrictAxleloadEl, restrictHazmatEl]
-    .forEach(el => { el.disabled = !isHgv; });
-  [restrictGradientEl, restrictFordEl, restrictBridgeEl].forEach(el => { el.disabled = !isMilitary; });
+  document.querySelectorAll('[data-route-restriction]')
+    .forEach(el => { el.hidden = !supportsVehicleRestrictions; });
+  [restrictHeightEl, restrictWidthEl, restrictWeightEl, restrictAxleloadEl]
+    .forEach(el => { el.disabled = !supportsVehicleRestrictions; });
+  restrictHazmatEl.disabled = !isHgv;
 }
 
 async function computeRoute() {
@@ -1166,7 +2243,7 @@ async function computeRoute() {
     }
     drawRoute(data);
   } catch (err) {
-    showError('请求失败：' + err.message + '\n（确认服务已启动、地址正确，且允许跨域）');
+    showError(apiRequestError(err, url));
   } finally {
     loadingEl.style.display = 'none';
   }
@@ -1184,16 +2261,15 @@ function buildRouteOptions() {
   }
   if (avoidFeatures.length) options.avoid_features = avoidFeatures;
 
-  if (avoidZones.length) {
-    options.avoid_polygons = {
-      type: 'MultiPolygon',
-      coordinates: avoidZones.map(z => [bboxRing(z.bbox)])
-    };
-  }
+  const avoidPolygons = buildAvoidPolygonsGeometry();
+  if (avoidPolygons) options.avoid_polygons = avoidPolygons;
 
-  // 重型车辆限制只对民用货车 driving-hgv 生效
-  if (routeVehicleEl.value === 'driving-hgv') {
-    options.vehicle_type = vehicleTypeEl.value;
+  const profile = routeVehicleEl.value;
+  const supportsVehicleRestrictions = profile === 'driving-hgv' || profile === 'driving-military';
+
+  // 尺寸和重量限制对货车、军车生效
+  if (supportsVehicleRestrictions) {
+    if (profile === 'driving-hgv') options.vehicle_type = vehicleTypeEl.value;
     const restrictions = {};
     const height = Number(restrictHeightEl.value);
     const width = Number(restrictWidthEl.value);
@@ -1203,19 +2279,7 @@ function buildRouteOptions() {
     if (width > 0) restrictions.width = width;
     if (weight > 0) restrictions.weight = weight;
     if (axleload > 0) restrictions.axleload = axleload;
-    if (restrictHazmatEl.checked) restrictions.hazmat = true;
-    if (Object.keys(restrictions).length) options.profile_params = { restrictions };
-  }
-
-  // 军车通过性限制只对 driving-military 生效
-  if (routeVehicleEl.value === 'driving-military') {
-    const restrictions = {};
-    const gradient = Number(restrictGradientEl.value);
-    const fordDepth = Number(restrictFordEl.value);
-    const bridgeLoad = Number(restrictBridgeEl.value);
-    if (gradient > 0) restrictions.maximum_gradient = gradient;
-    if (fordDepth > 0) restrictions.maximum_ford_depth = fordDepth;
-    if (bridgeLoad > 0) restrictions.maximum_bridge_load = bridgeLoad;
+    if (profile === 'driving-hgv' && restrictHazmatEl.checked) restrictions.hazmat = true;
     if (Object.keys(restrictions).length) options.profile_params = { restrictions };
   }
 
@@ -1347,16 +2411,11 @@ function drawRoute(data) {
   const dist = summary.distance != null ? (summary.distance / 1000).toFixed(2) + ' km' : '-';
   const dur = summary.duration != null ? formatDuration(summary.duration) : '-';
   const vehicleText = routeVehicleEl.options[routeVehicleEl.selectedIndex].text;
-  const outsideFence = geofence && coords.some(c => {
-    const lat = c[0], lon = c[1];
-    return lon < geofence.bbox.west || lon > geofence.bbox.east || lat < geofence.bbox.south || lat > geofence.bbox.north;
-  });
   const stepsHtml = renderRouteSteps(segments);
   routeResultEl.style.display = 'block';
   routeResultEl.innerHTML =
     `<div class="big">${dist} · ${dur}</div>` +
     `<div style="color:#555;margin-top:4px">${vehicleText}（${routeVehicleEl.value}）· 偏好 ${prefEl.options[prefEl.selectedIndex].text}，点 ${coords.length} 个</div>` +
-    (outsideFence ? '<div style="color:#d93025;margin-top:4px">路线超出业务围栏范围，请调整起终点或围栏</div>' : '') +
     (stepsHtml
       ? `<div class="route-steps">${stepsHtml}</div>`
       : '<div style="color:#777;margin-top:6px">未返回导航指令（请确认服务端已开启 instructions）</div>');
@@ -1371,8 +2430,14 @@ let offroadHoverEntity = null;  // 剖面 hover 时在地图上显示的高程�
 async function computeOffroad() {
   const gridInterval = Number(offroadGridEl.value);
   const maxSlope = Number(offroadMaxSlopeEl.value);
+  const fordDepthLimit = Number(offroadFordDepthEl.value);
+  const militaryMode = ['military-wheeled', 'military-tracked', 'military-logistics']
+    .includes(offroadVehicleEl.value);
+  const maxGradient = Number(offroadMaxGradientEl.value);
   if (!(gridInterval >= 10 && gridInterval <= 1000)) { showError('网格间距需在 10~1000 米之间'); return; }
   if (!(maxSlope >= 1 && maxSlope <= 60)) { showError('最大坡度需在 1~60 度之间'); return; }
+  if (!(fordDepthLimit >= 0 && fordDepthLimit <= 10)) { showError('最大涉水深度需在 0~10 米之间'); return; }
+  if (militaryMode && !(maxGradient >= 0 && maxGradient <= 100)) { showError('军车最大爬坡需在 0~100% 之间'); return; }
 
   // 越野路径固定使用影像底图，便于判读地形
   if (basemapEl.value !== 'esri-img') {
@@ -1385,8 +2450,43 @@ async function computeOffroad() {
     coordinates: offroadPoints.map(p => [p[1], p[0]]), // 接口需要 [lon, lat]
     grid_interval: gridInterval,
     max_slope: maxSlope,
-    vehicle: offroadVehicleEl.value
+    vehicle: offroadVehicleEl.value,
+    maximum_ford_depth: fordDepthLimit
   };
+  const useWaterModel = offroadWaterModelEl.checked;
+  const restrictions = { data_policy: 'block' };
+  if (militaryMode) {
+    body.military_type = offroadVehicleEl.value.slice('military-'.length);
+    restrictions.maximum_gradient = maxGradient;
+    restrictions.maximum_ford_depth = fordDepthLimit;
+  }
+  if (useWaterModel) {
+    restrictions.maximum_ford_depth = fordDepthLimit;
+    restrictions.maximum_ford_length = Number(offroadWaterMaxLengthEl.value);
+    restrictions.maximum_flow_velocity_mps = Number(offroadWaterFlowEl.value);
+    restrictions.min_ground_bearing_kpa = Number(offroadWaterBearingEl.value);
+    restrictions.maximum_bed_softness = Number(offroadWaterSoftnessEl.value);
+    restrictions.maximum_entry_slope = Number(offroadWaterEntrySlopeEl.value);
+    restrictions.maximum_exit_slope = Number(offroadWaterExitSlopeEl.value);
+    restrictions.maximum_water_rise_m_per_h = Number(offroadWaterRiseEl.value);
+    restrictions.minimum_crossing_width_m = Number(offroadWaterWidthEl.value);
+    restrictions.safety_margin_depth_m = 0.1;
+    restrictions.safety_margin_width_m = 0.5;
+    restrictions.height = Number(offroadVehicleHeightEl.value);
+    restrictions.width = Number(offroadVehicleWidthEl.value);
+    restrictions.maximum_bridge_load = Number(offroadBridgeLoadEl.value);
+    restrictions.weight = Number(offroadVehicleWeightEl.value);
+    body.water_model = {
+      domain: offroadWaterDomainEl.value,
+      scenario: offroadWaterScenarioEl.value,
+      observation_time: new Date().toISOString(),
+      water_surface_mode: 'scenario',
+      data_policy: 'block'
+    };
+  }
+  if (militaryMode || useWaterModel) body.restrictions = restrictions;
+  const avoidPolygons = buildAvoidPolygonsGeometry();
+  if (avoidPolygons) body.avoid_polygons = avoidPolygons;
 
   // 同一时刻只保留一个计算请求，新请求会取消上一次未完成的请求
   if (offroadAbort) offroadAbort.abort();
@@ -1425,7 +2525,7 @@ async function computeOffroad() {
   } catch (err) {
     // 主动取消不视为错误
     if (err.name !== 'AbortError') {
-      showError('请求失败：' + err.message + '\n（确认服务已启动、地址正确，且允许跨域）');
+      showError(apiRequestError(err, `${API_BASE}/offroad`));
     }
   } finally {
     clearInterval(timer);
@@ -1522,12 +2622,85 @@ function blockedSurfaceText(summary) {
   return `避开禁行地表 ${cells} 格` + (parts.length ? `（${parts.join(' · ')}）` : '');
 }
 
+// 水深摘要：最大水深、涉水里程、涉水处数，并对照车辆最大涉水深度
+function waterDepthText(profile, summary) {
+  if (!profile || !profile.available) return '';
+  const maxDepth = summary.max_water_depth ?? profile.max_depth;
+  const waterMeters = summary.water_distance ?? profile.water_distance ?? 0;
+  const crossings = summary.water_crossings ?? profile.crossings_count ?? 0;
+  const limit = summary.ford_depth_limit;
+  const exceeds = summary.exceeds_ford_depth;
+  const source = profile.source ? ` · ${profile.source}` : '';
+  const warning = exceeds
+    ? `<div style="color:#b3261e;margin-top:2px">最大水深超过车辆涉水限值 ${limit} m</div>`
+    : (typeof limit === 'number'
+      ? `<div style="color:#2e7d32;margin-top:2px">未超过车辆涉水限值 ${limit} m</div>`
+      : '');
+  return `<div style="color:#1565c0;margin-top:4px">最大水深 ${maxDepth} m · 涉水里程 ${Math.round(waterMeters)} m · ${crossings} 处${source}</div>${warning}`;
+}
+
+function dynamicWaterText(data) {
+  const profile = data.dynamic_water;
+  const crossings = Array.isArray(data.water_crossings) ? data.water_crossings : [];
+  if (!profile && !crossings.length) return '';
+  const summary = data.summary || {};
+  const model = data.water_model || {};
+  const fmt = (value, unit) => value == null ? '—' : `${value}${unit}`;
+  const blocked = crossings.filter(item => item.status === 'blocked');
+  const details = blocked.slice(0, 4).map(item =>
+    `${escapeHtml(item.id || item.type)}：${escapeHtml((item.reasons || []).join('；'))}`
+  ).join('<br>');
+  return `<div style="color:#0d47a1;margin-top:4px">动态水域 ${escapeHtml(model.scenario || '—')} · ` +
+    `最大水深 ${fmt(summary.max_water_depth ?? profile?.max_depth, ' m')} · ` +
+    `最大流速 ${fmt(profile?.max_flow_mps, ' m/s')} · ` +
+    `最低承载力 ${fmt(profile?.min_bed_bearing_kpa, ' kPa')} · ` +
+    `涉水要素 ${crossings.length} 个，受限 ${blocked.length} 个</div>` +
+    (details ? `<div style="color:#b3261e;margin-top:2px">${details}</div>` : '');
+}
+
+// 水深剖面按连续水域分别绘制，避免把陆地段误连成一条水下曲线
+function waterDepthProfileHtml(profile) {
+  if (!profile || !profile.available || !Array.isArray(profile.samples) || !profile.samples.length) {
+    return '';
+  }
+  const w = 300, h = 66, padX = 6, padY = 10;
+  const dist = profile.distance || profile.samples[profile.samples.length - 1].distance || 1;
+  const maxDepth = Math.max(0.1, profile.max_depth || 0.1);
+  const toPoint = (s) => [
+    padX + (s.distance / dist) * (w - 2 * padX),
+    padY + (s.water_depth / maxDepth) * (h - 2 * padY)
+  ];
+  const crossings = Array.isArray(profile.crossings) ? profile.crossings : [];
+  const paths = crossings.map(crossing => {
+    const points = Array.isArray(crossing.points) ? crossing.points : [];
+    if (points.length < 2) return '';
+    const line = points.map(s => {
+      const [x, y] = toPoint(s);
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    }).join(' ');
+    const first = toPoint(points[0]);
+    const last = toPoint(points[points.length - 1]);
+    const area = `${first[0].toFixed(1)},${padY} ${line} ${last[0].toFixed(1)},${padY}`;
+    return `<polygon points="${area}" fill="#42a5f5" fill-opacity="0.18"></polygon>` +
+      `<polyline points="${line}" fill="none" stroke="#1565c0" stroke-width="2"></polyline>`;
+  }).join('');
+  return `
+    <div style="margin-top:6px;color:#1565c0">水深剖面</div>
+    <svg id="offroad-water-profile" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" style="display:block;margin-top:2px;background:#fff;border-radius:4px;max-width:100%">
+      <line x1="${padX}" y1="${padY}" x2="${w - padX}" y2="${padY}" stroke="#90caf9" stroke-width="1"></line>
+      ${paths}
+      <text x="${padX}" y="${padY - 1}" font-size="10" fill="#607d8b">0 m</text>
+      <text x="${w - padX}" y="${h - 1}" text-anchor="end" font-size="10" fill="#607d8b">${maxDepth} m</text>
+    </svg>`;
+}
+
 // 地形时间线超过该条数时改为缩略描述，坡度图也退化为简单曲线
 const OFFROAD_DETAIL_LIMIT = 20;
 
 function drawOffroad(data) {
   removeEntities(offroadShapes);
   removeEntities(offroadBarriers);
+  removeEntities(offroadWaterMarkers);
   removeOffroadHoverMarker();
   offroadData = data;
 
@@ -1536,6 +2709,7 @@ function drawOffroad(data) {
   if (!coords.length) {
     clearError();
     removeEntities(offroadBarriers);
+    removeEntities(offroadWaterMarkers);
     // 后端会返回 message 说明无路径的原因
     offroadResultEl.style.display = 'block';
     offroadResultEl.innerHTML =
@@ -1601,16 +2775,63 @@ function drawOffroad(data) {
     ? `共 ${timeline.length} 段（缩略）：${terrainTimelineSummary(timeline)}`
     : terrainTimelineText(data.surface_timeline);
   const offroadBlockedText = blockedSurfaceText(summary);
+  const waterText = waterDepthText(data.water_depth, summary);
+  const dynamicWater = dynamicWaterText(data);
+  const effectiveSlope = data.constraints && data.constraints.effective_max_slope;
+  const constraintText = effectiveSlope != null
+    ? `<div style="color:#555;margin-top:2px">生效最大坡度 ${effectiveSlope}° · 军车类型 ${data.constraints.military_type || '—'}</div>`
+    : '';
+  const warningsText = Array.isArray(data.warnings) && data.warnings.length
+    ? `<div style="color:#8a5a00;margin-top:2px">${data.warnings.join('<br>')}</div>`
+    : '';
+  renderOffroadWaterMarkers(data.water_depth);
   offroadResultEl.innerHTML =
     `<div class="big">${distanceText} · 约 ${durationText}</div>` +
     `<div style="color:#555;margin-top:4px">剖面最大坡度 ${num(summary.max_slope, '°')} · 平均 ${num(summary.avg_slope, '°')} · 爬升 ${num(summary.ascend, ' m')} · 下降 ${num(summary.descend, ' m')}</div>` +
+    constraintText +
     (pathSurfaceText ? `<div style="color:#555;margin-top:2px">经过地表 ${pathSurfaceText}</div>` : '') +
     (timelineText ? `<div style="color:#555;margin-top:4px">地形时间线<br>${timelineText}</div>` : '') +
     (offroadBlockedText ? `<div style="color:#8a5a00;margin-top:2px">${offroadBlockedText}</div>` : '') +
-    elevationProfileHtml(data.elevation, null, data.surface_timeline, condensed);
+    warningsText +
+    waterText +
+    dynamicWater +
+    elevationProfileHtml(data.elevation, null, data.surface_timeline, condensed) +
+    waterDepthProfileHtml(data.water_depth);
   offroadActionsEl.style.display = 'flex';
   offroadCancelEl.style.display = 'none';
   bindOffroadProfileHover();
+}
+
+// 每个连续水域只标注最深点，避免沿路径堆叠大量水深标签
+function renderOffroadWaterMarkers(profile) {
+  removeEntities(offroadWaterMarkers);
+  if (!profile || !profile.available || !Array.isArray(profile.crossings)) return;
+  profile.crossings.forEach(crossing => {
+    const sample = crossing.max_depth_sample;
+    if (!sample || sample.lat == null || sample.lon == null) return;
+    const c = toMapCoord(sample.lat, sample.lon);
+    const entity = viewer.entities.add({
+      position: Cesium.Cartesian3.fromDegrees(c[1], c[0]),
+      point: {
+        pixelSize: 10,
+        color: Cesium.Color.fromCssColorString('#1565c0'),
+        outlineColor: Cesium.Color.WHITE,
+        outlineWidth: 2,
+        heightReference: Cesium.HeightReference.CLAMP_TO_GROUND
+      },
+      label: {
+        text: `水深 ${crossing.max_depth} m`,
+        font: '12px sans-serif',
+        pixelOffset: new Cesium.Cartesian2(0, -18),
+        showBackground: true,
+        backgroundColor: Cesium.Color.WHITE.withAlpha(0.9),
+        fillColor: Cesium.Color.fromCssColorString('#0d47a1'),
+        heightReference: Cesium.HeightReference.CLAMP_TO_GROUND
+      }
+    });
+    entity.show = offroadShowWaterEl.checked;
+    offroadWaterMarkers.push(entity);
+  });
 }
 
 // ---------- 混合路由（独立标签页，状态与纯越野互不影响） ----------
@@ -1629,10 +2850,20 @@ async function computeHybrid() {
   const gridInterval = Number(hybridGridEl.value);
   const maxSlope = Number(hybridMaxSlopeEl.value);
   const offroadSpeed = Number(hybridSpeedEl.value);
+  const maxGradient = Number(hybridMaxGradientEl.value);
+  const fordDepth = Number(hybridFordDepthEl.value);
+  const bridgeLoad = Number(hybridBridgeLoadEl.value);
+  const maxOffroadRatio = Number(hybridMaxOffroadRatioEl.value);
+  const maxSwitches = Number(hybridMaxSwitchesEl.value);
   const strategy = hybridStrategyEl.value;
   if (!(gridInterval >= 10 && gridInterval <= 1000)) { showError('网格间距需在 10~1000 米之间'); return; }
   if (!(maxSlope >= 1 && maxSlope <= 60)) { showError('最大坡度需在 1~60 度之间'); return; }
   if (!(offroadSpeed > 0 && offroadSpeed <= 80)) { showError('越野速度需在 0~80 km/h 之间'); return; }
+  if (!(maxGradient >= 0 && maxGradient <= 100)) { showError('最大爬坡需在 0~100% 之间'); return; }
+  if (!(fordDepth >= 0 && fordDepth <= 10)) { showError('最大涉水深度需在 0~10 米之间'); return; }
+  if (!(bridgeLoad >= 0 && bridgeLoad <= 500)) { showError('桥梁承载需在 0~500 吨之间'); return; }
+  if (!(maxOffroadRatio >= 0 && maxOffroadRatio <= 100)) { showError('越野比例上限需在 0~100% 之间'); return; }
+  if (!(maxSwitches >= 0 && maxSwitches <= 999)) { showError('切换次数上限需在 0~999 之间'); return; }
   if (!['time', 'road', 'conceal'].includes(strategy)) { showError('路线策略取值不合法'); return; }
 
   const body = {
@@ -1643,8 +2874,45 @@ async function computeHybrid() {
     profile: hybridProfileEl.value,
     military_type: hybridMilitaryTypeEl.value,
     offroad_speed_kmh: offroadSpeed,
-    strategy: strategy
+    strategy: strategy,
+    restrictions: {
+      maximum_gradient: maxGradient,
+      maximum_ford_depth: fordDepth,
+      maximum_bridge_load: bridgeLoad,
+      data_policy: 'block'
+    },
+    hybrid_constraints: {
+      max_offroad_ratio: maxOffroadRatio / 100,
+      max_mode_switches: maxSwitches,
+      allow_offroad_bypass: hybridAllowBypassEl.checked
+    }
   };
+  if (hybridWaterModelEl.checked) {
+    Object.assign(body.restrictions, {
+      maximum_ford_length: Number(hybridWaterMaxLengthEl.value),
+      maximum_flow_velocity_mps: Number(hybridWaterFlowEl.value),
+      min_ground_bearing_kpa: Number(hybridWaterBearingEl.value),
+      maximum_bed_softness: Number(hybridWaterSoftnessEl.value),
+      maximum_entry_slope: Number(hybridWaterEntrySlopeEl.value),
+      maximum_exit_slope: Number(hybridWaterExitSlopeEl.value),
+      maximum_water_rise_m_per_h: Number(hybridWaterRiseEl.value),
+      minimum_crossing_width_m: Number(hybridWaterWidthEl.value),
+      safety_margin_depth_m: 0.1,
+      safety_margin_width_m: 0.5,
+      height: Number(hybridVehicleHeightEl.value),
+      width: Number(hybridVehicleWidthEl.value),
+      weight: Number(hybridVehicleWeightEl.value)
+    });
+    body.water_model = {
+      domain: hybridWaterDomainEl.value,
+      scenario: hybridWaterScenarioEl.value,
+      observation_time: new Date().toISOString(),
+      water_surface_mode: 'scenario',
+      data_policy: 'block'
+    };
+  }
+  const avoidPolygons = buildAvoidPolygonsGeometry();
+  if (avoidPolygons) body.avoid_polygons = avoidPolygons;
 
   if (hybridAbort) hybridAbort.abort();
   const controller = new AbortController();
@@ -1680,7 +2948,7 @@ async function computeHybrid() {
     drawHybrid(data);
   } catch (err) {
     if (err.name !== 'AbortError') {
-      showError('请求失败：' + err.message + '\n（确认服务已启动、地址正确，且允许跨域）');
+      showError(apiRequestError(err, `${API_BASE}/hybrid`));
     }
   } finally {
     clearInterval(timer);
@@ -1816,11 +3084,18 @@ function drawHybrid(data) {
     : '';
   hybridResultEl.style.display = 'block';
   const hybridBlockedText = blockedSurfaceText(summary);
+  const hybridConstraintText =
+    `<div style="color:#555;margin-top:2px">越野比例 ${num(summary.offroad_ratio, '%')} · 切换 ${num(summary.mode_switches, ' 次')} · 受限公路网格 ${num(summary.blocked_road_cells, '')}</div>` +
+    (Array.isArray(data.warnings) && data.warnings.length
+      ? `<div style="color:#8a5a00;margin-top:2px">${data.warnings.join('<br>')}</div>` : '');
+  const hybridDynamicWater = dynamicWaterText(data);
   hybridResultEl.innerHTML =
     `<div class="big">${distanceText} · 约 ${durationText}</div>` +
     `<div style="color:#555;margin-top:4px">${data.profile || hybridProfileEl.value} · ${data.military_type_label || '轮式军车'} · 越野 ${data.offroad_speed_kmh ?? '—'} km/h · ${data.strategy_label || '公路优先'} · 网格 ${data.grid_interval} m</div>` +
     `<div style="margin-top:4px;font-size:12px"><span style="color:#1a73e8">━ 公路段</span>　<span style="color:#e8710a">━ 越野段</span></div>` +
     `<div style="color:#555;margin-top:2px">剖面最大坡度 ${num(summary.max_slope, '°')} · 平均 ${num(summary.avg_slope, '°')} · 爬升 ${num(summary.ascend, ' m')} · 下降 ${num(summary.descend, ' m')}</div>` +
+    hybridConstraintText +
+    hybridDynamicWater +
     (hybridBlockedText ? `<div style="color:#8a5a00;margin-top:2px">${hybridBlockedText}</div>` : '') +
     segHtml +
     elevationProfileHtml(data.elevation, segs);
@@ -2009,7 +3284,8 @@ function bindOffroadProfileHover() {
     line.setAttribute('x2', bx);
     circle.setAttribute('cx', bx);
     circle.setAttribute('cy', by);
-    tip.textContent = `${(best.distance / 1000).toFixed(2)} km · 海拔 ${best.ele} m`;
+    const depthText = best.water_depth == null ? '' : ` · 水深 ${best.water_depth} m`;
+    tip.textContent = `${(best.distance / 1000).toFixed(2)} km · 海拔 ${best.ele} m${depthText}`;
     showOffroadHoverMarker(best);
   });
   svg.addEventListener('mouseleave', () => {
@@ -2039,7 +3315,9 @@ function showOffroadHoverMarker(sample) {
     });
   }
   offroadHoverEntity.position = position;
-  offroadHoverEntity.label.text = `${sample.ele} m`;
+  offroadHoverEntity.label.text = sample.water_depth == null
+    ? `${sample.ele} m`
+    : `${sample.ele} m · 水深 ${sample.water_depth} m`;
 }
 
 function removeOffroadHoverMarker() {
@@ -2072,12 +3350,18 @@ function buildGpx(data) {
   const samples = data.elevation && Array.isArray(data.elevation.samples) ? data.elevation.samples : [];
   let trkpts;
   if (samples.length) {
-    trkpts = samples.map(s => `      <trkpt lat="${s.lat}" lon="${s.lon}"><ele>${s.ele}</ele></trkpt>`).join('\n');
+    trkpts = samples.map(s => {
+      const waterDepth = s.water_depth == null
+        ? ''
+        : `<extensions><geovis:water_depth>${s.water_depth}</geovis:water_depth></extensions>`;
+      return `      <trkpt lat="${s.lat}" lon="${s.lon}"><ele>${s.ele}</ele>${waterDepth}</trkpt>`;
+    }).join('\n');
   } else {
     trkpts = (data.geometry.coordinates || []).map(c => `      <trkpt lat="${c[1]}" lon="${c[0]}"></trkpt>`).join('\n');
   }
   return `<?xml version="1.0" encoding="UTF-8"?>
-<gpx version="1.1" creator="Geovis Route Offroad" xmlns="http://www.topografix.com/GPX/1/1">
+<gpx version="1.1" creator="Geovis Route Offroad" xmlns="http://www.topografix.com/GPX/1/1"
+  xmlns:geovis="https://geovis-route.local/gpx/1">
   <trk>
     <name>越野路径</name>
     <trkseg>
@@ -2100,6 +3384,16 @@ function buildGeoJson(data) {
       summary: data.summary || {},
       elevation: elevation
         ? { min: elevation.min, max: elevation.max, ascend: elevation.ascend, descend: elevation.descend }
+        : null,
+      water_depth: data.water_depth
+        ? {
+            source: data.water_depth.source,
+            vertical_datum: data.water_depth.vertical_datum,
+            max_depth: data.water_depth.max_depth,
+            water_distance: data.water_depth.water_distance,
+            crossings_count: data.water_depth.crossings_count,
+            samples: data.water_depth.samples
+          }
         : null
     }
   };
@@ -2159,7 +3453,7 @@ async function computeIsochrone() {
     }
     drawIsochrones(data, rangeType, ranges);
   } catch (err) {
-    showError('请求失败：' + err.message + '\n（确认服务已启动、地址正确，且允许跨域）');
+    showError(apiRequestError(err, url));
   } finally {
     loadingEl.style.display = 'none';
   }
@@ -2260,16 +3554,19 @@ function formatDuration(seconds) {
 
 // ---------- tab 切换 ----------
 function switchTab(tab) {
+  const previousTab = activeTab;
   activeTab = tab;
   document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
   document.getElementById('tab-route').style.display = tab === 'route' ? '' : 'none';
+  document.getElementById('tab-avoid').style.display = tab === 'avoid' ? '' : 'none';
   document.getElementById('tab-iso').style.display = tab === 'iso' ? '' : 'none';
   document.getElementById('tab-offroad').style.display = tab === 'offroad' ? '' : 'none';
   document.getElementById('tab-hybrid').style.display = tab === 'hybrid' ? '' : 'none';
-  // 地形坡度在越野路径页与混合页都需要，其他页面用椭球体
+  document.getElementById('tab-military').style.display = tab === 'military' ? '' : 'none';
+  // 地形坡度在越野、混合和军车测试层都使用，其他页面用椭球体
   applyTerrainForTab(tab);
-  // 越野/混合页默认使用卫星影像底图；切回其他 tab 时恢复高德路网
-  if (tab === 'offroad' || tab === 'hybrid') {
+  // 越野/混合/测试层默认使用卫星影像底图；切回其他 tab 时恢复高德路网
+  if (tab === 'offroad' || tab === 'hybrid' || tab === 'military') {
     if (basemapEl.value === 'amap') {
       basemapEl.value = 'esri-img';
       setBaseLayer('esri-img');
@@ -2280,12 +3577,45 @@ function switchTab(tab) {
   }
   hintEl.innerHTML = tab === 'route'
     ? '在地名检索框输入起点/途经点/终点，或点击地球依次选点（槽位填满后再次点击重新开始）。<br />检索服务地址默认 http://localhost:8088/，可自行修改。<br />台湾测试范围约：经度 121.45~121.65，纬度 24.95~25.10。'
+    : tab === 'avoid'
+      ? '统一管理避让区域：可修改名称或逐个删除；切换回路径页后，现有区域继续参与路线计算。'
     : tab === 'iso'
       ? '点击地球选等时线中心点；再点一次会以新点重新计算。<br />范围值支持多级，用逗号分隔（最多 5 级），如 300,600,900。'
       : tab === 'offroad'
-        ? '按网格坡度计算可直接通行的越野路径，自动使用卫星影像底图并显示高程剖面。<br />点击选起点，再点一次选终点；网格间距越小越精细，但计算越慢。可调整坡度阈值、障碍显示与地形起伏，结果支持导出 GPX/GeoJSON。'
-        : '混合路由（军车）：网格落在公路上时按路网速度计算，否则按越野速度并结合坡度衰减（上坡更慢、下坡仅适度减速）。军车类型会改变越野基准速度、上下坡衰减强度与公路速度折减：轮式 30 km/h、履带 20 km/h、后勤 15 km/h。<br />路线策略：时间最优按真实耗时选路；公路优先在耗时接近时倾向路网；越野隐蔽则提高公路通行代价、尽量走越野。<br />点击选起点，再点一次选终点；结果给出分段明细。';
-  clearOverlays();
+        ? '按网格坡度计算可直接通行的越野路径，自动使用卫星影像底图并显示高程与水深剖面。<br />点击选起点，再点一次选终点；网格间距越小越精细，但计算越慢。可调整坡度阈值、车辆最大涉水深度、障碍显示与地形起伏，结果支持导出 GPX/GeoJSON。'
+        : tab === 'hybrid'
+          ? '混合路由（军车）：公路网格先按军车限高、限宽、限重、坡度、涉水和桥载过滤，越野网格按坡度、水深、禁行区与军车类型判定。军车类型会改变越野速度、爬坡能力和上下坡衰减：轮式 30 km/h、履带 20 km/h、后勤 15 km/h。<br />路线策略：时间最优、公路优先或越野隐蔽；同时可限制越野比例、公越野切换次数和受限道路绕行。<br />点击选起点，再点一次选终点；结果给出分段明细。'
+          : '叠加显示 WorldCover、GEBCO、动态涉水、OSM 和合成阈值栅格。勾选图层后点击地图上的矢量要素可查看属性。';
+  if (tab === 'avoid' || previousTab === 'avoid') {
+    cancelDraw();
+  } else {
+    clearOverlays({ preserveAvoidZones: true });
+  }
+  renderAvoidZones();
+  if (tab === 'avoid') {
+    renderAvoidZoneManager();
+  }
+  if (previousTab === 'avoid') {
+    if (tab === 'route' && routePoints.length >= 2) computeRoute();
+    else if (tab === 'offroad' && offroadPoints.length === 2) computeOffroad();
+    else if (tab === 'hybrid' && hybridPoints.length === 2) computeHybrid();
+  }
+  if (tab === 'offroad') {
+    ensureMilitaryTestCatalog()
+      .then(applyOffroadTestLayerStates)
+      .catch(() => {});
+  }
+  if (tab === 'military') {
+    ensureMilitaryTestCatalog()
+      .then(() => {
+        if (militaryFirstFit) {
+          militaryFirstFit = false;
+          fitMilitaryTestArea();
+        }
+        return applyMilitaryTestLayerStates();
+      })
+      .catch(() => {});
+  }
 }
 
 document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => switchTab(b.dataset.tab)));
@@ -2294,13 +3624,21 @@ document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () =>
 if (viewer) {
   const handler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas);
   handler.setInputAction((movement) => {
+    if (activeTab === 'military') {
+      const picked = viewer.scene.pick(movement.position);
+      const entity = picked && picked.id;
+      if (entity && entity.militaryTestLayerId) {
+        showMilitaryFeature(entity);
+      }
+      return;
+    }
     const cartesian = pickGlobe(movement.position);
     if (!cartesian) return;
     const carto = Cesium.Cartographic.fromCartesian(cartesian);
     const wgs = toWgsCoord(Cesium.Math.toDegrees(carto.latitude), Cesium.Math.toDegrees(carto.longitude));
 
-    // 绘制避让区域 / 业务围栏时不添加路线点
-    if (drawMode && activeTab === 'route') { finishDraw(wgs); return; }
+    // 绘制避让区域时不添加路线点
+    if (drawMode && activeAvoidManager()) { finishDraw(wgs); return; }
 
     if (activeTab === 'route') {
       // 优先填充第一个空槽位（起点 → 途经点 → 终点）；全部填满时重新从起点开始
@@ -2352,6 +3690,44 @@ if (viewer) {
 
   setBaseLayer(basemapEl.value);
 
+  militaryFitEl.addEventListener('click', () => {
+    ensureMilitaryTestCatalog().then(fitMilitaryTestArea).catch(() => {});
+  });
+  militaryShowAllEl.addEventListener('click', () => {
+    militaryLayerControlsEl.querySelectorAll('[data-military-layer]').forEach(input => {
+      input.checked = true;
+    });
+    applyMilitaryTestLayerStates().catch(() => {});
+  });
+  militaryHideAllEl.addEventListener('click', () => {
+    militaryLayerControlsEl.querySelectorAll('[data-military-layer]').forEach(input => {
+      input.checked = false;
+    });
+    clearMilitaryTestLayers();
+    militaryLayerStatusEl.textContent = '所有测试图层已隐藏';
+  });
+  militaryOpacityEl.addEventListener('input', applyMilitaryOpacity);
+  applyMilitaryOpacity();
+
+  offroadTestLayerOptionsEl.addEventListener('change', event => {
+    const input = event.target.closest('[data-offroad-test-layer]');
+    if (!input) return;
+    if (input.checked) offroadTestLayerIds.add(input.dataset.offroadTestLayer);
+    else offroadTestLayerIds.delete(input.dataset.offroadTestLayer);
+    updateOffroadTestLayerSummary();
+    setOffroadTestLayerVisible(input.dataset.offroadTestLayer, input.checked)
+      .catch(error => showError(error?.message || String(error)));
+  });
+  offroadTestLayerOptionsEl.addEventListener('click', event => {
+    if (!event.target.closest('[data-offroad-test-layer-clear]')) return;
+    clearOffroadTestLayers(true);
+  });
+  document.addEventListener('click', event => {
+    if (offroadTestLayerPickerEl.open && !offroadTestLayerPickerEl.contains(event.target)) {
+      offroadTestLayerPickerEl.open = false;
+    }
+  });
+
   basemapEl.addEventListener('change', () => {
     setBaseLayer(basemapEl.value);
     renderRouteMarkers();
@@ -2368,7 +3744,7 @@ if (viewer) {
     renderIsoCenter();
     renderOffroadMarkers();
     renderHybridMarkers();
-    renderAvoidZonesAndFence();
+    renderAvoidZones();
     if (activeTab === 'route' && routePoints.length >= 2) computeRoute();
     if (activeTab === 'iso' && isoCenter) computeIsochrone();
     if (activeTab === 'offroad' && offroadPoints.length === 2) computeOffroad();
@@ -2380,10 +3756,45 @@ if (viewer) {
   vehicleTypeEl.addEventListener('change', routeRecompute);
   [restrictHeightEl, restrictWidthEl, restrictWeightEl, restrictAxleloadEl, restrictHazmatEl,
     avoidHighwaysEl, avoidTollwaysEl, avoidFerriesEl].forEach(el => el.addEventListener('change', routeRecompute));
-  drawAvoidEl.addEventListener('click', () => startDraw('avoid'));
-  clearAvoidEl.addEventListener('click', () => { clearAvoidZones(); if (routePoints.length >= 2) computeRoute(); });
-  drawGeofenceEl.addEventListener('click', () => startDraw('geofence'));
-  clearGeofenceEl.addEventListener('click', () => { clearGeofence(); if (routePoints.length >= 2) computeRoute(); });
+  document.querySelectorAll('[data-draw-avoid]').forEach(el =>
+    el.addEventListener('click', () => startDraw()));
+  document.querySelectorAll('[data-finish-avoid]').forEach(el =>
+    el.addEventListener('click', finishAvoidDrawing));
+  document.querySelectorAll('[data-open-avoid-manager]').forEach(el =>
+    el.addEventListener('click', () => switchTab('avoid')));
+  document.querySelectorAll('[data-clear-avoid]').forEach(el =>
+    el.addEventListener('click', () => { clearAvoidZones(); recomputeActivePath(); }));
+  avoidZoneListEl.addEventListener('input', event => {
+    const input = event.target.closest('[data-avoid-zone-name]');
+    if (!input) return;
+    const zone = avoidZones.find(item => item.id === input.dataset.avoidZoneName);
+    if (!zone) return;
+    zone.name = input.value;
+    updateAvoidZoneSummaries();
+    const index = avoidZones.indexOf(zone);
+    if (avoidZoneEntities[index]) {
+      avoidZoneEntities[index].description = avoidZoneDisplayName(zone, index);
+    }
+  });
+  avoidZoneListEl.addEventListener('change', event => {
+    const input = event.target.closest('[data-avoid-zone-name]');
+    if (!input) return;
+    const zone = avoidZones.find(item => item.id === input.dataset.avoidZoneName);
+    if (!zone) return;
+    const index = avoidZones.indexOf(zone);
+    if (!String(zone.name || '').trim()) zone.name = `避让区域 ${index + 1}`;
+    input.value = zone.name;
+    updateAvoidZoneSummaries();
+    if (avoidZoneEntities[index]) {
+      avoidZoneEntities[index].description = avoidZoneDisplayName(zone, index);
+    }
+  });
+  avoidZoneListEl.addEventListener('click', event => {
+    const button = event.target.closest('[data-delete-avoid]');
+    if (!button) return;
+    removeAvoidZone(button.dataset.deleteAvoid);
+  });
+  renderAvoidZoneManager();
   isoVehicleEl.addEventListener('change', () => { updateIsoOptionAvailability(); if (activeTab === 'iso' && isoCenter) computeIsochrone(); });
   updateIsoOptionAvailability();
   isoLocationTypeEl.addEventListener('change', () => { if (activeTab === 'iso' && isoCenter) computeIsochrone(); });
@@ -2394,26 +3805,84 @@ if (viewer) {
   rangeValueEl.addEventListener('change', () => { if (activeTab === 'iso' && isoCenter) computeIsochrone(); });
   offroadGridEl.addEventListener('change', () => { if (activeTab === 'offroad' && offroadPoints.length === 2) computeOffroad(); });
   offroadMaxSlopeEl.addEventListener('change', () => { if (activeTab === 'offroad' && offroadPoints.length === 2) computeOffroad(); });
-  offroadVehicleEl.addEventListener('change', () => { if (activeTab === 'offroad' && offroadPoints.length === 2) computeOffroad(); });
+  offroadFordDepthEl.addEventListener('change', () => { if (activeTab === 'offroad' && offroadPoints.length === 2) computeOffroad(); });
+  offroadMaxGradientEl.addEventListener('change', () => { if (activeTab === 'offroad' && offroadPoints.length === 2) computeOffroad(); });
+  offroadWaterModelEl.addEventListener('change', () => { if (activeTab === 'offroad' && offroadPoints.length === 2) computeOffroad(); });
+  offroadWaterDomainEl.addEventListener('change', () => { if (activeTab === 'offroad' && offroadPoints.length === 2) computeOffroad(); });
+  offroadWaterScenarioEl.addEventListener('change', () => {
+    refreshOffroadWaterFieldLayers().catch(error => showError(error?.message || String(error)));
+    if (activeTab === 'offroad' && offroadPoints.length === 2) computeOffroad();
+  });
+  const OFFROAD_FORD_PRESETS = {
+    'offroad-car': 0.5,
+    'offroad-truck': 0.8,
+    'military-wheeled': 0.8,
+    'military-tracked': 1.0,
+    'military-logistics': 0.5,
+    motorcycle: 0.3,
+    bicycle: 0.2,
+    foot: 0.5
+  };
+  const OFFROAD_MILITARY_PRESETS = {
+    'military-wheeled': { gradient: 36.4, ford: 0.8 },
+    'military-tracked': { gradient: 57.7, ford: 1.0 },
+    'military-logistics': { gradient: 26.8, ford: 0.5 }
+  };
+  const updateOffroadMilitaryAvailability = () => {
+    const enabled = Boolean(OFFROAD_MILITARY_PRESETS[offroadVehicleEl.value]);
+    offroadMaxGradientEl.disabled = !enabled;
+  };
+  offroadVehicleEl.addEventListener('change', () => {
+    const depth = OFFROAD_FORD_PRESETS[offroadVehicleEl.value];
+    if (depth != null) offroadFordDepthEl.value = depth;
+    const preset = OFFROAD_MILITARY_PRESETS[offroadVehicleEl.value];
+    if (preset) {
+      offroadMaxGradientEl.value = preset.gradient;
+      offroadFordDepthEl.value = preset.ford;
+    }
+    updateOffroadMilitaryAvailability();
+    if (activeTab === 'offroad' && offroadPoints.length === 2) computeOffroad();
+  });
+  updateOffroadMilitaryAvailability();
   // 障碍显隐只切换实体可见性，不触发重新计算
   offroadShowBarrierEl.addEventListener('change', () => {
     const visible = offroadShowBarrierEl.checked;
     offroadBarriers.forEach(e => { e.show = visible; });
   });
+  offroadShowWaterEl.addEventListener('change', () => {
+    const visible = offroadShowWaterEl.checked;
+    offroadWaterMarkers.forEach(e => { e.show = visible; });
+  });
   offroadExagEl.addEventListener('input', () => setVerticalExaggeration(Number(offroadExagEl.value)));
+  [offroadWaterMaxLengthEl, offroadWaterFlowEl, offroadWaterBearingEl,
+    offroadWaterSoftnessEl, offroadWaterEntrySlopeEl, offroadWaterExitSlopeEl,
+    offroadWaterRiseEl, offroadWaterWidthEl, offroadVehicleHeightEl,
+    offroadVehicleWidthEl, offroadBridgeLoadEl, offroadVehicleWeightEl].forEach(el =>
+    el.addEventListener('change', () => {
+      if (activeTab === 'offroad' && offroadPoints.length === 2) computeOffroad();
+    }));
   // 混合页参数变化时，若已有起终点则重新计算
-  [hybridGridEl, hybridMaxSlopeEl, hybridSpeedEl, hybridStrategyEl, hybridProfileEl].forEach(el =>
+  [hybridGridEl, hybridMaxSlopeEl, hybridSpeedEl, hybridMaxGradientEl, hybridFordDepthEl,
+    hybridBridgeLoadEl, hybridMaxOffroadRatioEl, hybridMaxSwitchesEl,
+    hybridStrategyEl, hybridProfileEl, hybridAllowBypassEl,
+    hybridWaterModelEl, hybridWaterDomainEl, hybridWaterScenarioEl, hybridWaterMaxLengthEl,
+    hybridWaterFlowEl, hybridWaterBearingEl, hybridWaterSoftnessEl,
+    hybridWaterEntrySlopeEl, hybridWaterExitSlopeEl, hybridWaterRiseEl,
+    hybridWaterWidthEl, hybridVehicleHeightEl, hybridVehicleWidthEl,
+    hybridVehicleWeightEl].forEach(el =>
     el.addEventListener('change', () => { if (activeTab === 'hybrid' && hybridPoints.length === 2) computeHybrid(); }));
   // 切换军车类型时带出该类型的默认越野速度
   const MILITARY_PRESETS = {
-    wheeled: { speed: 30 },
-    tracked: { speed: 20 },
-    logistics: { speed: 15 }
+    wheeled: { speed: 30, gradient: 36.4, ford: 0.8 },
+    tracked: { speed: 20, gradient: 57.7, ford: 1.0 },
+    logistics: { speed: 15, gradient: 26.8, ford: 0.5 }
   };
   hybridMilitaryTypeEl.addEventListener('change', () => {
     const preset = MILITARY_PRESETS[hybridMilitaryTypeEl.value];
     if (preset) {
       hybridSpeedEl.value = preset.speed;
+      hybridMaxGradientEl.value = preset.gradient;
+      hybridFordDepthEl.value = preset.ford;
     }
     if (activeTab === 'hybrid' && hybridPoints.length === 2) computeHybrid();
   });

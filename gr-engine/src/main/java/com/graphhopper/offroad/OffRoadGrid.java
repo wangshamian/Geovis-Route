@@ -22,6 +22,10 @@ public class OffRoadGrid {
      */
     protected boolean blocked;
     /**
+     * 网格被关闭的原因，用于响应统计与前端解释。
+     */
+    protected String blockReason;
+    /**
      * 地表类型对越野速度的折减系数（WorldCover），1.0 表示不折减。
      */
     protected double surfaceFactor = 1.0;
@@ -30,9 +34,26 @@ public class OffRoadGrid {
      */
     protected String surfaceLabel;
     /**
+     * 网格中心采样到的水深（米），null 表示非水域或无水深数据。
+     */
+    protected Double waterDepth;
+    protected Double flowVelocityMps;
+    protected Double bedBearingKpa;
+    protected Double softness;
+    protected Double waterRiseMetersPerHour;
+    protected WaterCrossingEvaluation waterCrossingEvaluation;
+    /**
+     * 数据缺失等非阻断提示，最终去重后写入响应。
+     */
+    protected String restrictionWarning;
+    /**
      * 网格中心附近公路的通行速度（km/h），0 表示该网格不在公路上。
      */
     protected double roadSpeedKmh = 0;
+    /**
+     * 网格落在公路上，但该道路不满足当前军车通过性限制。
+     */
+    protected boolean roadRestricted;
     /**
      * 网格所在公路的类型描述（如「主干道」「桥梁」），空串表示不在公路上。
      */

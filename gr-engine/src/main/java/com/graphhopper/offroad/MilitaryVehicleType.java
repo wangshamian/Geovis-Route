@@ -86,4 +86,28 @@ public enum MilitaryVehicleType {
     public double getDefaultRoadPenalty() {
         return defaultRoadPenalty;
     }
+
+    public double getDefaultMaximumGradientPercent() {
+        return switch (this) {
+            case WHEELED -> 36.4;   // 20°
+            case TRACKED -> 57.7;   // 30°
+            case LOGISTICS -> 26.8; // 15°
+        };
+    }
+
+    public double getDefaultMaximumFordDepthMeters() {
+        return switch (this) {
+            case WHEELED -> 0.8;
+            case TRACKED -> 1.0;
+            case LOGISTICS -> 0.5;
+        };
+    }
+
+    public double getDefaultMaxLateralSlopeDegrees() {
+        return switch (this) {
+            case WHEELED -> 15;
+            case TRACKED -> 20;
+            case LOGISTICS -> 10;
+        };
+    }
 }

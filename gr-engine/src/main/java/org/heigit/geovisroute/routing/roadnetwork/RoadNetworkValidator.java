@@ -69,6 +69,7 @@ public class RoadNetworkValidator {
             report.addIssue("ERROR", "INVALID_MATCH_TOLERANCE", sourceId,
                     "match_tolerance 必须大于 0");
         }
+        validateOverlaySettings(source, report);
         validateOverlayTags(source, report);
         validateRestrictionFile(file, source, report);
 
@@ -166,6 +167,7 @@ public class RoadNetworkValidator {
         config.setDirectionColumn(option(options, "direction_column"));
         config.setAccessColumn(option(options, "access_column"));
         config.setNameColumn(option(options, "name_column"));
+        config.setStableIdColumn(option(options, "stable_id_column"));
         Object mapping = options.get("property_mapping");
         if (mapping instanceof Map<?, ?> map) {
             Map<String, String> propertyMapping = new java.util.LinkedHashMap<>();
@@ -198,6 +200,43 @@ public class RoadNetworkValidator {
                 report.addIssue("WARNING", "UNSUPPORTED_OVERLAY_TAG", source.getSourceId(),
                         "overlay_tags 中的 '" + tag + "' 当前不会被导入");
             }
+        }
+    }
+
+    private void validateOverlaySettings(RoadNetworkVersion.Source source,
+                                         RoadNetworkValidationReport report) {
+        if (!"overlay".equalsIgnoreCase(source.getMode())) {
+            return;
+        }
+        String strategy = source.getMatchStrategy() == null
+                ? "geometry" : source.getMatchStrategy().trim().toLowerCase(Locale.ROOT);
+        if (!Set.of("geometry", "stable_id_then_geometry").contains(strategy)) {
+            report.addIssue("ERROR", "INVALID_MATCH_STRATEGY", source.getSourceId(),
+                    "match_strategy 只支持 geometry 或 stable_id_then_geometry");
+        }
+        if (source.getMinMatchCoverage() != null
+                && (!Double.isFinite(source.getMinMatchCoverage())
+                || source.getMinMatchCoverage() < 0
+                || source.getMinMatchCoverage() > 1)) {
+            report.addIssue("ERROR", "INVALID_MATCH_COVERAGE", source.getSourceId(),
+                    "min_match_coverage 必须在 0 到 1 之间");
+        }
+        if (source.getOnUnmatched() != null
+                && !Set.of("warn", "error").contains(source.getOnUnmatched().trim().toLowerCase(Locale.ROOT))) {
+            report.addIssue("ERROR", "INVALID_UNMATCHED_POLICY", source.getSourceId(),
+                    "on_unmatched 只支持 warn 或 error");
+        }
+        if (source.getOnAmbiguous() != null
+                && !Set.of("all", "best", "error")
+                .contains(source.getOnAmbiguous().trim().toLowerCase(Locale.ROOT))) {
+            report.addIssue("ERROR", "INVALID_AMBIGUOUS_POLICY", source.getSourceId(),
+                    "on_ambiguous 只支持 all、best 或 error");
+        }
+        if (source.getMissingValuePolicy() != null
+                && !Set.of("keep", "clear")
+                .contains(source.getMissingValuePolicy().trim().toLowerCase(Locale.ROOT))) {
+            report.addIssue("ERROR", "INVALID_MISSING_VALUE_POLICY", source.getSourceId(),
+                    "missing_value_policy 只支持 keep 或 clear");
         }
     }
 

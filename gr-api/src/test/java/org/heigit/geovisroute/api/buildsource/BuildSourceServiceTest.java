@@ -87,6 +87,45 @@ class BuildSourceServiceTest {
     }
 
     @Test
+    void shouldApplyOverlayMatchingSettingsToEngineConfiguration(@TempDir Path tempDir) throws Exception {
+        Path roads = tempDir.resolve("restrictions.geojson");
+        Files.writeString(roads, """
+                {"type":"FeatureCollection","features":[]}
+                """);
+        EngineProperties engineProperties = engineProperties();
+        BuildSourceService service = new BuildSourceService(
+                engineProperties, null, tempDir.resolve("build-sources").toString());
+        service.initialize();
+
+        BuildDataSourceProperties source = source(
+                "overlay", "geojson", roads, null, null);
+        source.setMode("overlay");
+        source.setMatchTolerance(20d);
+        source.setMatchStrategy("stable_id_then_geometry");
+        source.setStableIdColumn("road_id");
+        source.setMinMatchCoverage(0.85d);
+        source.setOnUnmatched("error");
+        source.setOnAmbiguous("best");
+        source.setMissingValuePolicy("keep");
+        source.setOverlayTags(List.of("maxheight", "maxweight"));
+
+        BuildSourcePlan plan = new BuildSourcePlan();
+        plan.setProfiles(List.of("driving-car"));
+        plan.setSources(List.of(source));
+        service.savePlan(plan);
+        service.applySavedPlanAtStartup();
+
+        CustomRoadSourceProperties applied = engineProperties.getProfiles()
+                .get("driving-car").getBuild().getCustomRoads().getSources().get(0);
+        assertThat(applied.getMatchStrategy()).isEqualTo("stable_id_then_geometry");
+        assertThat(applied.getStableIdColumn()).isEqualTo("road_id");
+        assertThat(applied.getMinMatchCoverage()).isEqualTo(0.85d);
+        assertThat(applied.getOnUnmatched()).isEqualTo("error");
+        assertThat(applied.getOnAmbiguous()).isEqualTo("best");
+        assertThat(applied.getOverlayTags()).containsExactly("maxheight", "maxweight");
+    }
+
+    @Test
     void shouldStoreDraggedUploadInManagedDirectory(@TempDir Path tempDir) {
         BuildSourceService service = new BuildSourceService(
                 engineProperties(), null, tempDir.resolve("build-sources").toString());
@@ -194,6 +233,47 @@ class BuildSourceServiceTest {
         assertThat(validation.getErrors())
                 .extracting(BuildSourceValidation.Issue::message)
                 .anyMatch(message -> message.contains("GTFS"));
+    }
+
+    @Test
+    void shouldRecordBuildClearSourcesAndDeleteManagedSources(@TempDir Path tempDir) throws Exception {
+        Path osm = tempDir.resolve("region.osm.pbf");
+        Files.write(osm, new byte[]{1, 2, 3});
+        Path store = tempDir.resolve("build-sources");
+        BuildSourceService service = new BuildSourceService(
+                engineProperties(), null, store.toString());
+        service.initialize();
+        BuildSourcePlan plan = new BuildSourcePlan();
+        plan.setProfiles(List.of("driving-car"));
+        plan.setSources(List.of(source("osm", "osm", osm, null, null)));
+        BuildSourcePlan saved = service.savePlan(plan);
+
+        saved.getStatus().setState("READY");
+        saved.getStatus().setStartedAt("2026-01-01T00:00:00Z");
+        saved.getStatus().setFinishedAt("2026-01-01T00:01:00Z");
+        service.recordSuccessfulBuild(saved);
+
+        assertThat(service.getManagedSources()).hasSize(1);
+        ManagedBuildDataSource managed = service.getManagedSources().get(0);
+        assertThat(managed.getProfiles()).containsExactly("driving-car");
+        assertThat(managed.getSources()).hasSize(1);
+        assertThat(managed.getSources().get(0).getFormat()).isEqualTo("osm");
+        assertThat(service.getPlan().getProfiles()).containsExactly("driving-car");
+        assertThat(service.getPlan().getSources()).isEmpty();
+        assertThat(service.getPlan().getStatus().getState()).isEqualTo("READY");
+        assertThat(service.getPlan().getStatus().getMessage()).contains("已清空");
+
+        BuildSourceService reloaded = new BuildSourceService(
+                engineProperties(), null, store.toString());
+        reloaded.initialize();
+        assertThat(reloaded.getPlan().getSources()).isEmpty();
+        assertThat(reloaded.getManagedSources()).hasSize(1);
+        assertThat(reloaded.deleteManagedSource(managed.getId())).isTrue();
+
+        BuildSourceService afterDelete = new BuildSourceService(
+                engineProperties(), null, store.toString());
+        afterDelete.initialize();
+        assertThat(afterDelete.getManagedSources()).isEmpty();
     }
 
     private EngineProperties engineProperties() {

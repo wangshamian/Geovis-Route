@@ -47,6 +47,8 @@ Profile 选择区包含 `gr-config.yml` 中全部 Profile，包括被注释掉�
 
 Shapefile 可以一次拖入 `.shp/.dbf/.shx/.prj/.cpg`；CSV 可以分别拖入边表、节点表和转向限制表。
 
+页面包含「建图数据源」和「数据源管理」两个标签。每次建图成功后，本次使用的 Profile 和启用来源会作为一条记录加入数据源管理。删除记录只移除管理条目，不会删除原始文件、上传文件或当前路由图。
+
 ## 配置存储
 
 计划默认保存在：
@@ -132,6 +134,41 @@ CSV 来源可以附加：
 }
 ```
 
+### 覆盖已有道路属性
+
+非 OSM 来源可以设置 `"mode": "overlay"`，只更新匹配到的已有道路，不新增边。推荐同时显式配置匹配策略和覆盖字段：
+
+```json
+{
+  "format": "geojson",
+  "file": "/data/bridge-restrictions.geojson",
+  "mode": "overlay",
+  "overlay_tags": ["maxheight", "maxweight"],
+  "property_mapping": {
+    "限高": "maxheight",
+    "限重": "maxweight"
+  },
+  "match_strategy": "stable_id_then_geometry",
+  "stable_id_column": "road_id",
+  "match_tolerance": 20,
+  "min_match_coverage": 0.8,
+  "on_unmatched": "warn",
+  "on_ambiguous": "all",
+  "missing_value_policy": "keep"
+}
+```
+
+| 字段 | 取值 | 说明 |
+| --- | --- | --- |
+| `match_strategy` | `geometry`、`stable_id_then_geometry` | 仅几何匹配，或先按稳定道路 ID 匹配、未命中再回退几何 |
+| `stable_id_column` | 字符串 | 稳定 ID 所在列；未填写时尝试 `road_id`、`osm_id`、`feature_id` 等常见列 |
+| `min_match_coverage` | `0` 到 `1` | 几何采样的最低命中比例；空值或 `0` 保持旧版宽松行为 |
+| `on_unmatched` | `warn`、`error` | 未匹配要素是警告跳过还是阻止建图 |
+| `on_ambiguous` | `all`、`best`、`error` | 一个要素匹配多条边时全部覆盖、只取最优边或阻止建图 |
+| `missing_value_policy` | `keep`、`clear` | 覆盖字段缺失时保留原值或显式清零 |
+
+`clear` 会实际清除匹配边上的对应限制值，应仅在来源数据经过完整校验时使用。OSM 来源由原生解析器导入，不支持 `overlay`。
+
 ### 校验计划
 
 ```http
@@ -139,6 +176,21 @@ POST /gr/build-sources/validate
 ```
 
 只校验文件、格式、Profile 和附属文件，不修改当前图。
+
+### 预检匹配结果
+
+```http
+POST /gr/build-sources/preview
+Content-Type: application/json
+```
+
+请求体与保存计划相同。响应包含静态文件统计和每个 Profile 的 overlay 匹配结果：
+
+- 匹配要素数、匹配边数
+- 未匹配和多匹配要素数
+- 当前 Profile 是否具备可覆盖的限制存储
+
+预检基于当前已加载图，不包含同一建图计划中尚未导入的 OSM 或新增道路。正式建图时仍会按计划顺序重新匹配。
 
 ### 开始建图
 
@@ -166,3 +218,19 @@ Content-Type: multipart/form-data
 - `files`：一个或多个文件
 
 响应中的 `primaryFile`、`nodesFile`、`turnRestrictionsFile` 可以直接写回建图计划。默认单文件上限为 20 GB，可通过 `spring.servlet.multipart.max-file-size` 调整。
+
+### 获取数据源管理记录
+
+```http
+GET /gr/build-sources/managed
+```
+
+返回成功建图后自动生成的数据源快照。
+
+### 删除数据源管理记录
+
+```http
+DELETE /gr/build-sources/managed/{id}
+```
+
+仅删除管理记录，不删除原始数据文件，也不重建或删除当前路由图。

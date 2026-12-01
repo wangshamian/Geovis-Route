@@ -31,6 +31,20 @@ public class BuildDataSourceProperties {
     private Boolean splitIntersections = true;
     @JsonProperty("match_tolerance")
     private Double matchTolerance = 10d;
+    @JsonProperty("match_strategy")
+    private String matchStrategy = "geometry";
+    @JsonProperty("stable_id_column")
+    private String stableIdColumn;
+    @JsonProperty("min_match_coverage")
+    private Double minMatchCoverage;
+    @JsonProperty("on_unmatched")
+    private String onUnmatched = "warn";
+    @JsonProperty("on_ambiguous")
+    private String onAmbiguous = "all";
+    @JsonProperty("missing_value_policy")
+    private String missingValuePolicy = "keep";
+    @JsonProperty("overlay_tags")
+    private java.util.List<String> overlayTags = new java.util.ArrayList<>();
     @JsonProperty("road_class_column")
     private String roadClassColumn;
     @JsonProperty("speed_column")

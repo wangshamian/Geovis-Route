@@ -44,6 +44,7 @@ public class GraphRoadAccessProvider implements RoadAccessProvider {
 
     private final LocationIndex locationIndex;
     private final BaseGraph baseGraph;
+    private final EdgeFilter baseAccessFilter;
     private final EdgeFilter accessFilter;
     private final DecimalEncodedValue speedEncodedValue;
     /**
@@ -68,6 +69,11 @@ public class GraphRoadAccessProvider implements RoadAccessProvider {
             new WeakHashMap<>();
 
     public GraphRoadAccessProvider(GraphHopper graphHopper, String vehicle, double maxSnapDistance) {
+        this(graphHopper, vehicle, maxSnapDistance, null);
+    }
+
+    public GraphRoadAccessProvider(GraphHopper graphHopper, String vehicle, double maxSnapDistance,
+                                   EdgeFilter restrictionFilter) {
         this.locationIndex = graphHopper.getLocationIndex();
         this.baseGraph = graphHopper.getBaseGraph();
         EncodingManager encodingManager = graphHopper.getEncodingManager();
@@ -76,7 +82,10 @@ public class GraphRoadAccessProvider implements RoadAccessProvider {
         if (!encodingManager.hasEncodedValue(accessKey) || !encodingManager.hasEncodedValue(speedKey)) {
             throw new IllegalArgumentException("路网缺少编码值 " + speedKey + "，无法进行公路与越野混合路由");
         }
-        this.accessFilter = AccessFilter.allEdges(encodingManager.getBooleanEncodedValue(accessKey));
+        this.baseAccessFilter = AccessFilter.allEdges(encodingManager.getBooleanEncodedValue(accessKey));
+        this.accessFilter = restrictionFilter == null
+                ? baseAccessFilter
+                : edge -> baseAccessFilter.accept(edge) && restrictionFilter.accept(edge);
         this.speedEncodedValue = encodingManager.getDecimalEncodedValue(speedKey);
         this.roadClassEncodedValue = encodingManager.hasEncodedValue(RoadClass.KEY)
                 ? encodingManager.getEnumEncodedValue(RoadClass.KEY, RoadClass.class) : null;
@@ -144,8 +153,12 @@ public class GraphRoadAccessProvider implements RoadAccessProvider {
                         continue;
                     }
                     EdgeIteratorState edge = baseGraph.getEdgeIteratorState(edgeId, Integer.MIN_VALUE);
-                    if (edge != null) {
-                        rasterizer.addEdge(edge, edge.get(speedEncodedValue));
+                    if (edge != null && baseAccessFilter.accept(edge) && edge.get(speedEncodedValue) > 0) {
+                        if (accessFilter.accept(edge)) {
+                            rasterizer.addEdge(edge, edge.get(speedEncodedValue));
+                        } else {
+                            rasterizer.addRestrictedEdge(edge);
+                        }
                     }
                 }
             }
@@ -177,7 +190,7 @@ public class GraphRoadAccessProvider implements RoadAccessProvider {
         LongObjectHashMap<IntArrayList> buckets = new LongObjectHashMap<>();
         AllEdgesIterator iter = baseGraph.getAllEdges();
         while (iter.next()) {
-            if (!accessFilter.accept(iter) || iter.get(speedEncodedValue) <= 0) {
+            if (!baseAccessFilter.accept(iter) || iter.get(speedEncodedValue) <= 0) {
                 continue;
             }
             // 用真实几何的包围盒登记，避免弯曲路段超出端点范围而漏掉相邻瓦片
@@ -247,6 +260,7 @@ public class GraphRoadAccessProvider implements RoadAccessProvider {
         private final double[] speedKmh;
         private final int[] edgeIds;
         private final int[] adjNodes;
+        private final boolean[] restricted;
 
         RoadRasterizer(GeoBounds bounds, int rows, int cols, double cellWidth, double cellHeight) {
             this.minLon = bounds.minLon;
@@ -258,6 +272,7 @@ public class GraphRoadAccessProvider implements RoadAccessProvider {
             this.speedKmh = new double[rows * cols];
             this.edgeIds = new int[rows * cols];
             this.adjNodes = new int[rows * cols];
+            this.restricted = new boolean[rows * cols];
             Arrays.fill(edgeIds, -1);
             Arrays.fill(adjNodes, -1);
             double centerLat = (bounds.minLat + bounds.maxLat) / 2;
@@ -296,13 +311,50 @@ public class GraphRoadAccessProvider implements RoadAccessProvider {
                         speedKmh[index] = speed;
                         edgeIds[index] = edgeId;
                         adjNodes[index] = adjNode;
+                        restricted[index] = false;
+                    }
+                }
+            }
+        }
+
+        /**
+         * 记录被军车限制拒绝的公路。若同格之后找到可通行道路，addEdge 会清除该标记。
+         */
+        void addRestrictedEdge(EdgeIteratorState edge) {
+            int edgeId = edge.getEdge();
+            int adjNode = edge.getAdjNode();
+            PointList geometry = edge.fetchWayGeometry(FetchMode.ALL);
+            for (int i = 0; i + 1 < geometry.size(); i++) {
+                double lat1 = geometry.getLat(i);
+                double lon1 = geometry.getLon(i);
+                double lat2 = geometry.getLat(i + 1);
+                double lon2 = geometry.getLon(i + 1);
+                double deltaLat = lat2 - lat1;
+                double deltaLon = lon2 - lon1;
+                double segmentMeters = Math.hypot(deltaLat * 110540,
+                        deltaLon * 111320 * Math.cos(Math.toRadians((lat1 + lat2) / 2)));
+                int steps = Math.max(1, (int) Math.ceil(segmentMeters / sampleStep));
+                for (int s = 0; s <= steps; s++) {
+                    double t = (double) s / steps;
+                    int col = (int) ((lon1 + deltaLon * t - minLon) / cellWidth);
+                    int row = (int) ((lat1 + deltaLat * t - minLat) / cellHeight);
+                    if (col < 0 || col >= cols || row < 0 || row >= rows) {
+                        continue;
+                    }
+                    int index = row * cols + col;
+                    if (speedKmh[index] <= 0) {
+                        restricted[index] = true;
+                        if (edgeIds[index] < 0) {
+                            edgeIds[index] = edgeId;
+                            adjNodes[index] = adjNode;
+                        }
                     }
                 }
             }
         }
 
         RoadGrid toGrid() {
-            return new RoadGrid(speedKmh, edgeIds, adjNodes);
+            return new RoadGrid(speedKmh, edgeIds, adjNodes, restricted);
         }
     }
 

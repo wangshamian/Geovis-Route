@@ -1,5 +1,6 @@
 package com.graphhopper;
 
+import com.graphhopper.offroad.WaterCrossingEvaluation;
 import com.graphhopper.util.JsonFeature;
 import com.graphhopper.util.PMap;
 import com.graphhopper.util.PointList;
@@ -30,6 +31,15 @@ public class OffRoadResponse{
     // 因地表覆盖禁行（水体/湿地/冰雪等）被排除的网格数量与类别分布
     private int blockedCellCount;
     private final Map<String, Integer> blockedSurfaceCounts = new LinkedHashMap<>();
+    // 因不满足军车公路约束而被关闭的道路网格数量
+    private int blockedRoadCellCount;
+    // 混合路由实际公路/越野切换次数
+    private int modeSwitchCount;
+    // 任务级约束未满足时的说明
+    private final List<String> constraintViolations = new ArrayList<>();
+    private final List<String> warnings = new ArrayList<>();
+    private final List<WaterCrossingEvaluation> waterCrossings = new ArrayList<>();
+    private String message;
     // 纯越野路径经过的地表构成，按里程从多到少
     private List<SurfaceSlice> pathSurfaces = new ArrayList<>();
     // 纯越野路径按时间顺序经过的地形片段（地形、起始时间、速度、距离）
@@ -95,6 +105,10 @@ public class OffRoadResponse{
         this.segments.add(segment);
     }
 
+    public void clearSegments() {
+        this.segments.clear();
+    }
+
     public int getBlockedCellCount() {
         return blockedCellCount;
     }
@@ -110,6 +124,69 @@ public class OffRoadResponse{
 
     public Map<String, Integer> getBlockedSurfaceCounts() {
         return blockedSurfaceCounts;
+    }
+
+    public int getBlockedRoadCellCount() {
+        return blockedRoadCellCount;
+    }
+
+    public void incrementBlockedRoadCellCount() {
+        blockedRoadCellCount++;
+    }
+
+    public int getModeSwitchCount() {
+        return modeSwitchCount;
+    }
+
+    public void setModeSwitchCount(int modeSwitchCount) {
+        this.modeSwitchCount = modeSwitchCount;
+    }
+
+    public List<String> getConstraintViolations() {
+        return constraintViolations;
+    }
+
+    public void addConstraintViolation(String violation) {
+        if (violation != null && !constraintViolations.contains(violation)) {
+            constraintViolations.add(violation);
+        }
+    }
+
+    public List<String> getWarnings() {
+        return warnings;
+    }
+
+    public void addWarning(String warning) {
+        if (warning != null && !warnings.contains(warning)) {
+            warnings.add(warning);
+        }
+    }
+
+    public String getMessage() {
+        return message;
+    }
+
+    public void setMessage(String message) {
+        this.message = message;
+    }
+
+    public List<WaterCrossingEvaluation> getWaterCrossings() {
+        return waterCrossings;
+    }
+
+    public void addWaterCrossing(WaterCrossingEvaluation evaluation) {
+        if (evaluation == null) {
+            return;
+        }
+        String key = evaluation.crossingId();
+        if (key == null) {
+            return;
+        }
+        boolean exists = waterCrossings.stream()
+                .anyMatch(item -> key.equals(item.crossingId()));
+        if (!exists) {
+            waterCrossings.add(evaluation);
+        }
     }
 
     public List<SurfaceSlice> getPathSurfaces() {

@@ -225,6 +225,12 @@ public class RoadNetworkAPI {
                         item.put("mode", source.getMode());
                         item.put("snap_radius", source.getSnapRadius());
                         item.put("match_tolerance", source.getMatchTolerance());
+                        item.put("match_strategy", source.getMatchStrategy());
+                        item.put("stable_id_column", source.getStableIdColumn());
+                        item.put("min_match_coverage", source.getMinMatchCoverage());
+                        item.put("on_unmatched", source.getOnUnmatched());
+                        item.put("on_ambiguous", source.getOnAmbiguous());
+                        item.put("missing_value_policy", source.getMissingValuePolicy());
                         item.put("overlay_tags", source.getOverlayTags());
                         item.put("tags", source.getTags());
                         return item;

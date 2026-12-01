@@ -47,6 +47,7 @@ import java.util.Map;
  */
 public final class ExternalRoadSourceReader {
     private static final Logger LOGGER = LoggerFactory.getLogger(ExternalRoadSourceReader.class);
+    static final String ROAD_ID_TAG = "road_id";
     private static final List<String> FROM_NODE_ALIASES =
             List.of("from_node_id", "from_node", "from_id", "start_node_id", "start_node");
     private static final List<String> TO_NODE_ALIASES =
@@ -89,6 +90,8 @@ public final class ExternalRoadSourceReader {
             List.of("kerb", "curb");
     private static final List<String> NAME_ALIASES =
             List.of("name", "road_name", "street_name");
+    private static final List<String> STABLE_ID_ALIASES =
+            List.of("road_id", "osm_id", "way_id", "feature_id", "source_feature_id", "id");
     private static final List<String> NODE_ID_ALIASES =
             List.of("node_id", "id");
     private static final List<String> LONGITUDE_ALIASES =
@@ -480,6 +483,8 @@ public final class ExternalRoadSourceReader {
                 }
             });
         }
+        tags.putIfAbsent(ROAD_ID_TAG,
+                value(properties, config.getStableIdColumn(), STABLE_ID_ALIASES));
         tags.putIfAbsent("highway",
                 value(properties, config.getRoadClassColumn(), ROAD_CLASS_ALIASES));
         tags.putIfAbsent("maxspeed",

@@ -7,6 +7,7 @@ import com.graphhopper.reader.osm.RestrictionType;
 import com.graphhopper.reader.ReaderWay;
 import com.graphhopper.routing.ev.BooleanEncodedValue;
 import com.graphhopper.routing.ev.DecimalEncodedValue;
+import com.graphhopper.routing.util.AllEdgesIterator;
 import com.graphhopper.routing.util.EdgeFilter;
 import com.graphhopper.routing.util.EncodingManager;
 import com.graphhopper.routing.util.OSMParsers;
@@ -25,6 +26,8 @@ import com.graphhopper.util.Parameters;
 import com.graphhopper.util.PointList;
 import org.heigit.geovisroute.config.profile.CustomRoadNetworkProperties;
 import org.heigit.geovisroute.routing.graphhopper.extensions.storages.HeavyVehicleAttributesGraphStorage;
+import org.heigit.geovisroute.routing.graphhopper.extensions.storages.GraphStorageUtils;
+import org.heigit.geovisroute.routing.graphhopper.extensions.storages.OsmIdGraphStorage;
 import org.locationtech.jts.geom.Coordinate;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -32,6 +35,7 @@ import org.slf4j.LoggerFactory;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -58,6 +62,7 @@ public class CustomRoadNetworkImporter {
     private static final double COORD_KEY_SCALE = 1_000_000d;
     private static final double METERS_PER_DEGREE = 111_320d;
     private static final double MIN_PARALLEL_COSINE = 0.7d;
+    private static final String ROAD_ID_TAG = ExternalRoadSourceReader.ROAD_ID_TAG;
 
     private static final Map<String, Integer> RESTRICTION_INDEX = Map.of(
             "maxheight", VehicleDimensionRestrictions.MAX_HEIGHT,
@@ -204,16 +209,8 @@ public class CustomRoadNetworkImporter {
     }
 
     private ImportSummary overlayRoads(List<RoadFeature> features, CustomRoadNetworkProperties config, String source) {
-        double tolerance = config.getMatchTolerance() == null ? 10d : config.getMatchTolerance();
-        if (tolerance <= 0) {
-            throw new IllegalArgumentException("custom_roads.match_tolerance must be greater than 0");
-        }
-
-        List<String> overlayTags = config.getOverlayTags() == null || config.getOverlayTags().isEmpty()
-                ? List.of("maxheight", "maxwidth", "maxweight", "maxlength", "maxaxleload",
-                "maxgradient", "maxforddepth", "maxbridgeload")
-                : config.getOverlayTags();
         HeavyVehicleAttributesGraphStorage hgvStorage = findUsableHgvStorage();
+        List<String> overlayTags = overlayTags(config);
         Map<String, DecimalEncodedValue> encodedValues = resolveEncodedValues(overlayTags);
 
         if (hgvStorage == null && encodedValues.isEmpty()) {
@@ -222,40 +219,216 @@ public class CustomRoadNetworkImporter {
             return new ImportSummary("overlay", 0, 0, 0, 0, features.size());
         }
 
-        LocationIndex locationIndex = buildLocationIndex(features, tolerance);
-        int matchedFeatures = 0;
+        OverlayPlan plan = planOverlay(features, config, source);
         int matchedEdges = 0;
+        boolean clearMissing = "clear".equalsIgnoreCase(plan.missingValuePolicy());
+        for (OverlayMatch match : plan.matches()) {
+            for (int edgeId : match.edgeIds()) {
+                matchedEdges += applyToEdge(edgeId, match.restrictionValues(),
+                        overlayTags, hgvStorage, encodedValues, clearMissing);
+            }
+        }
+
+        LOGGER.info("自定义路网叠加来自 {}: matchedFeatures={}, matchedEdges={}, unmatchedFeatures={}, "
+                        + "ambiguousFeatures={}, skippedFeatures={}, strategy={}, tolerance={}m, "
+                        + "minCoverage={}, onUnmatched={}, onAmbiguous={}, hgvStorage={}, encodedValues={}",
+                source, plan.matchedFeatures(), matchedEdges, plan.unmatchedFeatures(),
+                plan.ambiguousFeatures(), plan.skippedFeatures(), plan.matchStrategy(), plan.tolerance(),
+                plan.minCoverage(), plan.onUnmatched(), plan.onAmbiguous(),
+                hgvStorage != null, encodedValues.keySet());
+        return new ImportSummary("overlay", 0, 0, plan.matchedFeatures(), matchedEdges,
+                plan.skippedFeatures(), plan.unmatchedFeatures(), plan.ambiguousFeatures());
+    }
+
+    /**
+     * 在不修改图的条件下检查 overlay 匹配结果，供建图管理页面预检使用。
+     */
+    public OverlayPreview previewOverlay(CustomRoadNetworkProperties config) {
+        Path file = Path.of(config.getFile());
+        try {
+            List<RoadFeature> features = sourceReader.read(file, config);
+            if (features.isEmpty()) {
+                return new OverlayPreview(false, 0, 0, 0, 0, 0,
+                        "来源中没有可匹配的线状要素");
+            }
+            boolean applicable = findUsableHgvStorage() != null
+                    || !resolveEncodedValues(overlayTags(config)).isEmpty();
+            OverlayPlan plan = planOverlay(features, config, file.toAbsolutePath().toString());
+            int matchedEdges = plan.matches().stream().mapToInt(match -> match.edgeIds().size()).sum();
+            return new OverlayPreview(applicable, features.size(), plan.matchedFeatures(), matchedEdges,
+                    plan.unmatchedFeatures(), plan.ambiguousFeatures(),
+                    applicable ? null
+                            : "当前 Profile 没有启用重车限制存储或可覆盖的限制字段，匹配结果仅供参考");
+        } catch (IOException e) {
+            throw new IllegalStateException("读取 overlay 来源失败: " + file.toAbsolutePath(), e);
+        }
+    }
+
+    private OverlayPlan planOverlay(List<RoadFeature> features,
+                                    CustomRoadNetworkProperties config,
+                                    String source) {
+        double tolerance = config.getMatchTolerance() == null ? 10d : config.getMatchTolerance();
+        if (tolerance <= 0) {
+            throw new IllegalArgumentException("custom_roads.match_tolerance must be greater than 0");
+        }
+        double minCoverage = config.getMinMatchCoverage() == null ? 0d : config.getMinMatchCoverage();
+        if (!Double.isFinite(minCoverage) || minCoverage < 0 || minCoverage > 1) {
+            throw new IllegalArgumentException("custom_roads.min_match_coverage must be between 0 and 1");
+        }
+        String matchStrategy = normalizeChoice(config.getMatchStrategy(), "geometry");
+        if (!List.of("geometry", "stable_id_then_geometry").contains(matchStrategy)) {
+            throw new IllegalArgumentException(
+                    "custom_roads.match_strategy must be geometry or stable_id_then_geometry");
+        }
+        String onUnmatched = normalizeChoice(config.getOnUnmatched(), "warn");
+        if (!List.of("warn", "error").contains(onUnmatched)) {
+            throw new IllegalArgumentException("custom_roads.on_unmatched must be warn or error");
+        }
+        String onAmbiguous = normalizeChoice(config.getOnAmbiguous(), "all");
+        if (!List.of("all", "best", "error").contains(onAmbiguous)) {
+            throw new IllegalArgumentException("custom_roads.on_ambiguous must be all, best or error");
+        }
+        String missingValuePolicy = normalizeChoice(config.getMissingValuePolicy(), "keep");
+        if (!List.of("keep", "clear").contains(missingValuePolicy)) {
+            throw new IllegalArgumentException("custom_roads.missing_value_policy must be keep or clear");
+        }
+
+        List<String> overlayTags = overlayTags(config);
+        LocationIndex locationIndex = buildLocationIndex(features, Math.max(1d, tolerance));
+        Map<String, Set<Integer>> stableIdIndex = "stable_id_then_geometry".equals(matchStrategy)
+                ? buildStableIdIndex() : Map.of();
+        List<OverlayMatch> matches = new ArrayList<>();
+        int unmatchedFeatures = 0;
+        int ambiguousFeatures = 0;
         int skippedFeatures = 0;
         try {
             for (RoadFeature feature : features) {
                 double[] restrictionValues = parseRestrictions(feature.getTags(), overlayTags);
-                if (!hasRestriction(restrictionValues)) {
+                if (!hasRestriction(restrictionValues) && "keep".equals(missingValuePolicy)) {
                     skippedFeatures++;
                     LOGGER.warn("自定义路网要素 '{}' 不含任何叠加标签 {}，跳过",
                             feature.getTags().get("name"), overlayTags);
                     continue;
                 }
-                Set<Integer> edgeIds = findMatchingEdges(feature, tolerance, locationIndex);
-                if (edgeIds.isEmpty()) {
-                    skippedFeatures++;
-                    LOGGER.warn("自定义路网要素 '{}' 在 {}m 范围内未匹配到任何已有 OSM 边",
-                            feature.getTags().get("name"), tolerance);
+
+                MatchSelection selection = resolveMatch(feature, config, matchStrategy, tolerance,
+                        minCoverage, stableIdIndex, locationIndex);
+                if (selection.edgeIds().isEmpty()) {
+                    unmatchedFeatures++;
+                    LOGGER.warn("自定义路网要素 '{}' 在 {}m 范围内未匹配到任何已有道路，strategy={}",
+                            feature.getTags().get("name"), tolerance, matchStrategy);
                     continue;
                 }
-                matchedFeatures++;
-                for (int edgeId : edgeIds) {
-                    matchedEdges += applyToEdge(edgeId, restrictionValues, hgvStorage, encodedValues);
+                if (selection.ambiguous()) {
+                    ambiguousFeatures++;
+                    if ("error".equals(onAmbiguous)) {
+                        throw new IllegalArgumentException("overlay 要素 '"
+                                + featureName(feature) + "' 匹配到 " + selection.edgeIds().size()
+                                + " 条边，on_ambiguous=error");
+                    }
                 }
+                Set<Integer> selectedEdges = selection.edgeIds();
+                if (selection.ambiguous() && "best".equals(onAmbiguous)) {
+                    Integer best = bestGeometryEdge(selection.scores());
+                    selectedEdges = best == null ? Set.of() : Set.of(best);
+                }
+                matches.add(new OverlayMatch(restrictionValues, selectedEdges));
+            }
+            if (unmatchedFeatures > 0 && "error".equals(onUnmatched)) {
+                throw new IllegalArgumentException("overlay 来源 " + source + " 有 "
+                        + unmatchedFeatures + " 个要素未匹配到已有道路，on_unmatched=error");
             }
         } finally {
             close(locationIndex);
         }
+        return new OverlayPlan(matches, unmatchedFeatures, ambiguousFeatures, skippedFeatures,
+                matchStrategy, tolerance, minCoverage, onUnmatched, onAmbiguous, missingValuePolicy);
+    }
 
-        LOGGER.info("自定义路网叠加来自 {}: matchedFeatures={}, matchedEdges={}, skippedFeatures={}, "
-                        + "tolerance={}m, hgvStorage={}, encodedValues={}",
-                source, matchedFeatures, matchedEdges, skippedFeatures, tolerance,
-                hgvStorage != null, encodedValues.keySet());
-        return new ImportSummary("overlay", 0, 0, matchedFeatures, matchedEdges, skippedFeatures);
+    private MatchSelection resolveMatch(RoadFeature feature,
+                                        CustomRoadNetworkProperties config,
+                                        String matchStrategy,
+                                        double tolerance,
+                                        double minCoverage,
+                                        Map<String, Set<Integer>> stableIdIndex,
+                                        LocationIndex locationIndex) {
+        if ("stable_id_then_geometry".equals(matchStrategy)) {
+            String stableId = feature.getTags().get(ROAD_ID_TAG);
+            if (stableId != null && !stableId.isBlank()) {
+                Set<Integer> stableMatches = stableIdIndex.get(stableId.trim());
+                if (stableMatches != null && !stableMatches.isEmpty()) {
+                    return new MatchSelection(new LinkedHashSet<>(stableMatches),
+                            false, "stable_id", 1d, Map.of());
+                }
+            }
+        }
+        GeometryMatch geometryMatch = findGeometryMatches(feature, tolerance, locationIndex);
+        if (geometryMatch.coverage() + 1e-9 < minCoverage) {
+            return new MatchSelection(Set.of(), false, "geometry", geometryMatch.coverage(),
+                    geometryMatch.scores());
+        }
+        boolean ambiguous = geometryMatch.edgeIds().size() > 1;
+        return new MatchSelection(geometryMatch.edgeIds(), ambiguous, "geometry",
+                geometryMatch.coverage(), geometryMatch.scores());
+    }
+
+    private Integer bestGeometryEdge(Map<Integer, EdgeScore> scores) {
+        return scores.entrySet().stream()
+                .max(Comparator
+                        .comparingInt((Map.Entry<Integer, EdgeScore> entry) -> entry.getValue().hits)
+                        .thenComparingDouble(entry -> -entry.getValue().averageDistance()))
+                .map(Map.Entry::getKey)
+                .orElse(null);
+    }
+
+    private List<String> overlayTags(CustomRoadNetworkProperties config) {
+        List<String> configured = config.getOverlayTags() == null || config.getOverlayTags().isEmpty()
+                ? List.of("maxheight", "maxwidth", "maxweight", "maxlength", "maxaxleload",
+                "maxgradient", "maxforddepth", "maxbridgeload")
+                : config.getOverlayTags();
+        LinkedHashSet<String> normalized = new LinkedHashSet<>();
+        for (String tag : configured) {
+            if (tag != null && !tag.isBlank()) {
+                normalized.add(tag.trim().toLowerCase(Locale.ROOT));
+            }
+        }
+        return new ArrayList<>(normalized);
+    }
+
+    private Map<String, Set<Integer>> buildStableIdIndex() {
+        Map<String, Set<Integer>> result = new HashMap<>();
+        OsmIdGraphStorage osmIdStorage = GraphStorageUtils.getGraphExtension(graph, OsmIdGraphStorage.class);
+        AllEdgesIterator iterator = graph.getAllEdges();
+        while (iterator.next()) {
+            Object roadId = iterator.getValue(ROAD_ID_TAG);
+            if (roadId != null && !String.valueOf(roadId).isBlank()) {
+                result.computeIfAbsent(String.valueOf(roadId).trim(), ignored -> new LinkedHashSet<>())
+                        .add(iterator.getEdge());
+            }
+            if (osmIdStorage != null) {
+                long osmId = osmIdStorage.getEdgeValue(iterator.getEdge());
+                if (osmId != 0) {
+                    result.computeIfAbsent(String.valueOf(osmId), ignored -> new LinkedHashSet<>())
+                            .add(iterator.getEdge());
+                }
+            }
+        }
+        return result;
+    }
+
+    private String normalizeChoice(String value, String defaultValue) {
+        return value == null || value.isBlank()
+                ? defaultValue
+                : value.trim().toLowerCase(Locale.ROOT);
+    }
+
+    private String featureName(RoadFeature feature) {
+        String name = feature.getTags().get("name");
+        if (name != null && !name.isBlank()) {
+            return name;
+        }
+        String roadId = feature.getTags().get(ROAD_ID_TAG);
+        return roadId == null || roadId.isBlank() ? "<未命名>" : roadId;
     }
 
     private HeavyVehicleAttributesGraphStorage findUsableHgvStorage() {
@@ -344,8 +517,10 @@ public class CustomRoadNetworkImporter {
         return false;
     }
 
-    private Set<Integer> findMatchingEdges(RoadFeature feature, double tolerance, LocationIndex locationIndex) {
-        Set<Integer> result = new LinkedHashSet<>();
+    private GeometryMatch findGeometryMatches(RoadFeature feature, double tolerance,
+                                              LocationIndex locationIndex) {
+        Map<Integer, EdgeScore> scores = new LinkedHashMap<>();
+        int totalSamples = 0;
         for (List<double[]> line : feature.getLines()) {
             for (int i = 1; i < line.size(); i++) {
                 double[] start = line.get(i - 1);
@@ -357,6 +532,7 @@ public class CustomRoadNetworkImporter {
                 }
                 int samples = Math.max(2, (int) Math.ceil(segmentDistance / Math.max(5d, tolerance / 2d)));
                 for (int sample = 0; sample <= samples; sample++) {
+                    totalSamples++;
                     double ratio = (double) sample / samples;
                     double lat = start[0] + (end[0] - start[0]) * ratio;
                     double lon = start[1] + (end[1] - start[1]) * ratio;
@@ -368,11 +544,19 @@ public class CustomRoadNetworkImporter {
                     if (edge == null || !isParallel(edge, start, end)) {
                         continue;
                     }
-                    result.add(edge.getEdge());
+                    EdgeScore score = scores.computeIfAbsent(
+                            edge.getEdge(), ignored -> new EdgeScore());
+                    score.hits++;
+                    score.distanceSum += snap.getQueryDistance();
                 }
             }
         }
-        return result;
+        if (scores.isEmpty() || totalSamples == 0) {
+            return new GeometryMatch(Set.of(), scores, 0d);
+        }
+        int matchedSamples = scores.values().stream().mapToInt(score -> score.hits).sum();
+        double coverage = Math.min(1d, (double) matchedSamples / totalSamples);
+        return new GeometryMatch(new LinkedHashSet<>(scores.keySet()), scores, coverage);
     }
 
     private boolean isParallel(EdgeIteratorState edge, double[] start, double[] end) {
@@ -395,17 +579,23 @@ public class CustomRoadNetworkImporter {
     }
 
     private int applyToEdge(int edgeId, double[] restrictionValues,
+                            List<String> overlayTags,
                             HeavyVehicleAttributesGraphStorage hgvStorage,
-                            Map<String, DecimalEncodedValue> encodedValues) {
+                            Map<String, DecimalEncodedValue> encodedValues,
+                            boolean clearMissing) {
         boolean applied = false;
 
         if (hgvStorage != null) {
             double[] existing = new double[VehicleDimensionRestrictions.COUNT];
             hgvStorage.getEdgeRestrictionValues(edgeId, existing);
             boolean changed = false;
-            for (int i = 0; i < restrictionValues.length; i++) {
-                if (restrictionValues[i] > 0) {
-                    existing[i] = restrictionValues[i];
+            for (String tag : overlayTags) {
+                Integer index = RESTRICTION_INDEX.get(tag);
+                if (index == null) {
+                    continue;
+                }
+                if (restrictionValues[index] > 0 || clearMissing) {
+                    existing[index] = restrictionValues[index];
                     changed = true;
                 }
             }
@@ -417,7 +607,7 @@ public class CustomRoadNetworkImporter {
 
         for (Map.Entry<String, DecimalEncodedValue> entry : encodedValues.entrySet()) {
             int index = RESTRICTION_INDEX.get(entry.getKey());
-            if (restrictionValues[index] > 0) {
+            if (restrictionValues[index] > 0 || clearMissing) {
                 entry.getValue().setDecimal(false, edgeId, graph.getEdgeAccess(), restrictionValues[index]);
                 applied = true;
             }
@@ -552,8 +742,16 @@ public class CustomRoadNetworkImporter {
             processContext.processEdge(way, edge, coordinates);
         }
         String name = tags.get("name");
+        String roadId = tags.get(ROAD_ID_TAG);
+        Map<String, KValue> keyValues = new LinkedHashMap<>();
         if (name != null && !name.isBlank()) {
-            edge.setKeyValues(Map.of(Parameters.Details.STREET_NAME, new KValue(name)));
+            keyValues.put(Parameters.Details.STREET_NAME, new KValue(name));
+        }
+        if (roadId != null && !roadId.isBlank()) {
+            keyValues.put(ROAD_ID_TAG, new KValue(roadId.trim()));
+        }
+        if (!keyValues.isEmpty()) {
+            edge.setKeyValues(keyValues);
         }
         return edge.getEdge();
     }
@@ -764,6 +962,95 @@ public class CustomRoadNetworkImporter {
     private record RestrictionKey(int fromEdge, int viaNode, int toEdge) {
     }
 
+    private record OverlayMatch(double[] restrictionValues, Set<Integer> edgeIds) {
+    }
+
+    private record OverlayPlan(List<OverlayMatch> matches,
+                               int unmatchedFeatures,
+                               int ambiguousFeatures,
+                               int skippedFeatures,
+                               String matchStrategy,
+                               double tolerance,
+                               double minCoverage,
+                               String onUnmatched,
+                               String onAmbiguous,
+                               String missingValuePolicy) {
+        int matchedFeatures() {
+            return matches.size();
+        }
+    }
+
+    private record MatchSelection(Set<Integer> edgeIds,
+                                  boolean ambiguous,
+                                  String matchType,
+                                  double coverage,
+                                  Map<Integer, EdgeScore> scores) {
+    }
+
+    private record GeometryMatch(Set<Integer> edgeIds,
+                                 Map<Integer, EdgeScore> scores,
+                                 double coverage) {
+    }
+
+    private static final class EdgeScore {
+        private int hits;
+        private double distanceSum;
+
+        double averageDistance() {
+            return hits == 0 ? Double.MAX_VALUE : distanceSum / hits;
+        }
+    }
+
+    public static final class OverlayPreview {
+        private final boolean applicable;
+        private final int featureCount;
+        private final int matchedFeatures;
+        private final int matchedEdges;
+        private final int unmatchedFeatures;
+        private final int ambiguousFeatures;
+        private final String warning;
+
+        public OverlayPreview(boolean applicable, int featureCount, int matchedFeatures,
+                              int matchedEdges, int unmatchedFeatures,
+                              int ambiguousFeatures, String warning) {
+            this.applicable = applicable;
+            this.featureCount = featureCount;
+            this.matchedFeatures = matchedFeatures;
+            this.matchedEdges = matchedEdges;
+            this.unmatchedFeatures = unmatchedFeatures;
+            this.ambiguousFeatures = ambiguousFeatures;
+            this.warning = warning;
+        }
+
+        public boolean isApplicable() {
+            return applicable;
+        }
+
+        public int getFeatureCount() {
+            return featureCount;
+        }
+
+        public int getMatchedFeatures() {
+            return matchedFeatures;
+        }
+
+        public int getMatchedEdges() {
+            return matchedEdges;
+        }
+
+        public int getUnmatchedFeatures() {
+            return unmatchedFeatures;
+        }
+
+        public int getAmbiguousFeatures() {
+            return ambiguousFeatures;
+        }
+
+        public String getWarning() {
+            return warning;
+        }
+    }
+
     public static final class ImportSummary {
         private final String mode;
         private final int nodesAdded;
@@ -771,15 +1058,25 @@ public class CustomRoadNetworkImporter {
         private final int matchedFeatures;
         private final int matchedEdges;
         private final int skipped;
+        private final int unmatchedFeatures;
+        private final int ambiguousFeatures;
 
         public ImportSummary(String mode, int nodesAdded, int edgesAdded,
                              int matchedFeatures, int matchedEdges, int skipped) {
+            this(mode, nodesAdded, edgesAdded, matchedFeatures, matchedEdges, skipped, 0, 0);
+        }
+
+        public ImportSummary(String mode, int nodesAdded, int edgesAdded,
+                             int matchedFeatures, int matchedEdges, int skipped,
+                             int unmatchedFeatures, int ambiguousFeatures) {
             this.mode = mode == null ? "add" : mode;
             this.nodesAdded = nodesAdded;
             this.edgesAdded = edgesAdded;
             this.matchedFeatures = matchedFeatures;
             this.matchedEdges = matchedEdges;
             this.skipped = skipped;
+            this.unmatchedFeatures = unmatchedFeatures;
+            this.ambiguousFeatures = ambiguousFeatures;
         }
 
         public String getMode() {
@@ -804,6 +1101,14 @@ public class CustomRoadNetworkImporter {
 
         public int getSkipped() {
             return skipped;
+        }
+
+        public int getUnmatchedFeatures() {
+            return unmatchedFeatures;
+        }
+
+        public int getAmbiguousFeatures() {
+            return ambiguousFeatures;
         }
     }
 }

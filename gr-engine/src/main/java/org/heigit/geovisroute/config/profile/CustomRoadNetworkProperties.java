@@ -123,6 +123,37 @@ public class CustomRoadNetworkProperties {
     @JsonProperty("match_tolerance")
     private Double matchTolerance = 10.0;
     /**
+     * overlay 匹配策略。geometry：只按几何匹配；stable_id_then_geometry：先按稳定道路 ID，
+     * 未找到时再回退到几何匹配。
+     */
+    @JsonProperty("match_strategy")
+    private String matchStrategy = "geometry";
+    /**
+     * 稳定道路 ID 所在列。匹配时会写入 add 模式新边的 road_id 键值。
+     */
+    @JsonProperty("stable_id_column")
+    private String stableIdColumn;
+    /**
+     * 几何匹配的最低采样覆盖率，取值 0-1。为空或 0 时保持旧版宽松匹配。
+     */
+    @JsonProperty("min_match_coverage")
+    private Double minMatchCoverage;
+    /**
+     * 未匹配到已有道路时的处理策略：warn 或 error。
+     */
+    @JsonProperty("on_unmatched")
+    private String onUnmatched = "warn";
+    /**
+     * 一个要素匹配到多条边时的处理策略：all、best 或 error。
+     */
+    @JsonProperty("on_ambiguous")
+    private String onAmbiguous = "all";
+    /**
+     * overlay 字段缺失时的处理策略：keep 保留原值，clear 显式清除该字段。
+     */
+    @JsonProperty("missing_value_policy")
+    private String missingValuePolicy = "keep";
+    /**
      * overlay 模式下要覆盖的属性，GeoJSON properties 中同名的值会写入匹配到的边。
      */
     @JsonProperty("overlay_tags")

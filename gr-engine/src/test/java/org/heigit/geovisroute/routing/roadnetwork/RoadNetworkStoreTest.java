@@ -81,6 +81,41 @@ class RoadNetworkStoreTest {
     }
 
     @Test
+    void shouldPersistOverlayMatchingSettings(@TempDir Path tempDir) throws Exception {
+        Path source = writeRoad(tempDir.resolve("roads.geojson"), 120.1, 23.1, 120.2, 23.2);
+        CustomRoadSourceProperties sourceProperties = new CustomRoadSourceProperties();
+        sourceProperties.setFile(source.toString());
+        sourceProperties.setMode("overlay");
+        sourceProperties.setMatchTolerance(15d);
+        sourceProperties.setMatchStrategy("stable_id_then_geometry");
+        sourceProperties.setStableIdColumn("road_id");
+        sourceProperties.setMinMatchCoverage(0.75d);
+        sourceProperties.setOnUnmatched("error");
+        sourceProperties.setOnAmbiguous("best");
+        sourceProperties.setMissingValuePolicy("clear");
+        sourceProperties.setOverlayTags(List.of("maxheight"));
+
+        RoadNetworkVersionRequest request = new RoadNetworkVersionRequest();
+        request.setSources(List.of(sourceProperties));
+        RoadNetworkStore store = new RoadNetworkStore(tempDir.resolve("store"));
+        RoadNetworkVersion version = store.createVersion("overlay-settings", request);
+
+        RoadNetworkVersion.Source saved = version.getSources().get(0);
+        assertThat(saved.getMatchStrategy()).isEqualTo("stable_id_then_geometry");
+        assertThat(saved.getStableIdColumn()).isEqualTo("road_id");
+        assertThat(saved.getMinMatchCoverage()).isEqualTo(0.75d);
+        assertThat(saved.getOnUnmatched()).isEqualTo("error");
+        assertThat(saved.getOnAmbiguous()).isEqualTo("best");
+        assertThat(saved.getMissingValuePolicy()).isEqualTo("clear");
+
+        store.publishVersion("overlay-settings", version.getVersionId(), true);
+        CustomRoadSourceProperties resolved = store.resolveActiveSources("overlay-settings").get(0);
+        assertThat(resolved.getMatchStrategy()).isEqualTo("stable_id_then_geometry");
+        assertThat(resolved.getStableIdColumn()).isEqualTo("road_id");
+        assertThat(resolved.getOnAmbiguous()).isEqualTo("best");
+    }
+
+    @Test
     void shouldVersionCsvRoadSourceWithNodeSidecar(@TempDir Path tempDir) throws Exception {
         Path nodes = tempDir.resolve("nodes.csv");
         Files.writeString(nodes, """

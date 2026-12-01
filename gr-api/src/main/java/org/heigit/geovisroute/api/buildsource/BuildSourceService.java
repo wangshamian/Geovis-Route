@@ -3,6 +3,7 @@ package org.heigit.geovisroute.api.buildsource;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
+import com.fasterxml.jackson.core.type.TypeReference;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import org.apache.log4j.Logger;
@@ -13,8 +14,13 @@ import org.heigit.geovisroute.config.profile.BuildProperties;
 import org.heigit.geovisroute.config.profile.CustomRoadNetworkProperties;
 import org.heigit.geovisroute.config.profile.CustomRoadSourceProperties;
 import org.heigit.geovisroute.config.profile.ProfileProperties;
+import org.heigit.geovisroute.routing.RoutingProfile;
+import org.heigit.geovisroute.routing.RoutingProfileManager;
 import org.heigit.geovisroute.routing.GraphUpdateLock;
 import org.heigit.geovisroute.routing.RoutingProfileManagerStatus;
+import org.heigit.geovisroute.routing.graphhopper.extensions.CustomRoadNetworkImporter;
+import org.heigit.geovisroute.routing.graphhopper.extensions.ExternalRoadSourceReader;
+import org.heigit.geovisroute.routing.graphhopper.extensions.GRGraphHopper;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
@@ -62,6 +68,7 @@ public class BuildSourceService {
     private final GraphService graphService;
     private final Path storeDirectory;
     private final Path planFile;
+    private final Path managedSourcesFile;
     private final ExecutorService buildExecutor = Executors.newSingleThreadExecutor(runnable -> {
         Thread thread = new Thread(runnable, "build-source-manager");
         thread.setDaemon(true);
@@ -69,6 +76,7 @@ public class BuildSourceService {
     });
     private final AtomicBoolean building = new AtomicBoolean(false);
     private volatile BuildSourcePlan plan;
+    private List<ManagedBuildDataSource> managedSources = new ArrayList<>();
 
     public BuildSourceService(EngineProperties engineProperties,
                               GraphService graphService,
@@ -78,11 +86,20 @@ public class BuildSourceService {
         this.graphService = graphService;
         this.storeDirectory = Path.of(storeDirectory).toAbsolutePath().normalize();
         this.planFile = this.storeDirectory.resolve("plan.json");
+        this.managedSourcesFile = this.storeDirectory.resolve("managed-sources.json");
     }
 
     @PostConstruct
     public void initialize() {
         plan = readPlan();
+        boolean managedFileExists = Files.isRegularFile(managedSourcesFile);
+        managedSources = readManagedSources();
+        if (!managedFileExists && plan.getStatus() != null
+                && "READY".equals(plan.getStatus().getState())
+                && !plan.getSources().isEmpty()) {
+            managedSources.add(createManagedDataSource(plan));
+            persistManagedSources();
+        }
     }
 
     public synchronized BuildSourcePlan getPlan() {
@@ -95,6 +112,36 @@ public class BuildSourceService {
                 .filter(profile -> !profiles.contains(profile))
                 .forEach(profiles::add);
         return profiles;
+    }
+
+    public synchronized List<ManagedBuildDataSource> getManagedSources() {
+        return managedSources.stream()
+                .sorted((left, right) -> String.valueOf(right.getCreatedAt())
+                        .compareTo(String.valueOf(left.getCreatedAt())))
+                .map(ManagedBuildDataSource::copy)
+                .toList();
+    }
+
+    public synchronized boolean deleteManagedSource(String id) {
+        boolean removed = managedSources.removeIf(source -> java.util.Objects.equals(source.getId(), id));
+        if (removed) {
+            persistManagedSources();
+        }
+        return removed;
+    }
+
+    synchronized void recordSuccessfulBuild(BuildSourcePlan completedPlan) {
+        managedSources.add(createManagedDataSource(completedPlan));
+        persistManagedSources();
+
+        BuildSourcePlan clearedPlan = completedPlan.copy();
+        clearedPlan.setSources(new ArrayList<>());
+        clearedPlan.setUpdatedAt(Instant.now().toString());
+        if (clearedPlan.getStatus() != null) {
+            clearedPlan.getStatus().setMessage("建图完成，建图数据源已清空");
+        }
+        persist(clearedPlan);
+        plan = clearedPlan.copy();
     }
 
     public BuildUploadResult storeUpload(String role, List<MultipartFile> uploads) {
@@ -194,6 +241,115 @@ public class BuildSourceService {
         return new BuildSourceValidation(warnings, errors);
     }
 
+    public Map<String, Object> preview(BuildSourcePlan incoming) {
+        BuildSourcePlan candidate = normalize(incoming);
+        BuildSourceValidation validation = validate(candidate);
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("validation", validation);
+        body.put("graphPreviewAvailable", RoutingProfileManagerStatus.isReady());
+        body.put("note", "Overlay 匹配结果基于当前已加载图，不包含同一计划中尚未建图的数据源。");
+
+        List<Map<String, Object>> previews = new ArrayList<>();
+        for (BuildDataSourceProperties source : candidate.getSources()) {
+            if (!source.isEnabled()) {
+                continue;
+            }
+            Map<String, Object> preview = new LinkedHashMap<>();
+            preview.put("sourceId", source.getId());
+            preview.put("name", source.getName());
+            preview.put("mode", source.getMode());
+            preview.put("format", source.getFormat());
+
+            CustomRoadNetworkProperties config = toImporterConfig(source);
+            if (!"osm".equals(source.getFormat())) {
+                try {
+                    ExternalRoadSourceReader.RoadSourceStats stats =
+                            new ExternalRoadSourceReader().inspect(Path.of(config.getFile()), config);
+                    preview.put("featureCount", stats.featureCount());
+                    preview.put("segmentCount", stats.segmentCount());
+                    preview.put("lengthMeters", stats.lengthMeters());
+                } catch (IOException | RuntimeException e) {
+                    preview.put("warning", "来源预检失败: " + e.getMessage());
+                }
+            }
+
+            if ("overlay".equals(source.getMode()) && RoutingProfileManagerStatus.isReady()) {
+                List<Map<String, Object>> profilePreviews = new ArrayList<>();
+                for (String profileName : candidate.getProfiles()) {
+                    Map<String, Object> profilePreview = new LinkedHashMap<>();
+                    profilePreview.put("profile", profileName);
+                    try {
+                        RoutingProfile routingProfile =
+                                RoutingProfileManager.getInstance().getRoutingProfile(profileName);
+                        if (routingProfile == null) {
+                            profilePreview.put("warning", "Profile 尚未加载");
+                        } else {
+                            GRGraphHopper graphHopper = routingProfile.getGraphhopper();
+                            CustomRoadNetworkImporter.OverlayPreview overlayPreview =
+                                    new CustomRoadNetworkImporter(
+                                            graphHopper.getBaseGraph(),
+                                            graphHopper.getEncodingManager(),
+                                            graphHopper.getOSMParsers())
+                                            .previewOverlay(config);
+                            profilePreview.put("applicable", overlayPreview.isApplicable());
+                            profilePreview.put("featureCount", overlayPreview.getFeatureCount());
+                            profilePreview.put("matchedFeatures", overlayPreview.getMatchedFeatures());
+                            profilePreview.put("matchedEdges", overlayPreview.getMatchedEdges());
+                            profilePreview.put("unmatchedFeatures", overlayPreview.getUnmatchedFeatures());
+                            profilePreview.put("ambiguousFeatures", overlayPreview.getAmbiguousFeatures());
+                            if (overlayPreview.getWarning() != null) {
+                                profilePreview.put("warning", overlayPreview.getWarning());
+                            }
+                        }
+                    } catch (RuntimeException e) {
+                        profilePreview.put("warning", e.getMessage());
+                    }
+                    profilePreviews.add(profilePreview);
+                }
+                preview.put("profiles", profilePreviews);
+            }
+            previews.add(preview);
+        }
+        body.put("sources", previews);
+        return body;
+    }
+
+    private CustomRoadNetworkProperties toImporterConfig(BuildDataSourceProperties source) {
+        CustomRoadNetworkProperties config = new CustomRoadNetworkProperties();
+        config.setFile(source.getFile() == null ? null : absolutePath(source.getFile()).toString());
+        config.setFormat(source.getFormat());
+        config.setLayer(source.getLayer());
+        config.setNodesFile(source.getNodesFile());
+        config.setTurnRestrictionsFile(source.getTurnRestrictionsFile());
+        config.setMode(source.getMode());
+        config.setSnapRadius(source.getSnapRadius());
+        config.setEndpointSnapTolerance(source.getEndpointSnapTolerance());
+        config.setIntersectionTolerance(source.getIntersectionTolerance());
+        config.setSplitIntersections(source.getSplitIntersections());
+        config.setMatchTolerance(source.getMatchTolerance());
+        config.setMatchStrategy(source.getMatchStrategy());
+        config.setStableIdColumn(source.getStableIdColumn());
+        config.setMinMatchCoverage(source.getMinMatchCoverage());
+        config.setOnUnmatched(source.getOnUnmatched());
+        config.setOnAmbiguous(source.getOnAmbiguous());
+        config.setMissingValuePolicy(source.getMissingValuePolicy());
+        if (source.getOverlayTags() != null) {
+            config.setOverlayTags(new ArrayList<>(source.getOverlayTags()));
+        }
+        config.setRoadClassColumn(source.getRoadClassColumn());
+        config.setSpeedColumn(source.getSpeedColumn());
+        config.setDirectionColumn(source.getDirectionColumn());
+        config.setAccessColumn(source.getAccessColumn());
+        config.setNameColumn(source.getNameColumn());
+        if (source.getTags() != null) {
+            config.setTags(new LinkedHashMap<>(source.getTags()));
+        }
+        if (source.getPropertyMapping() != null) {
+            config.setPropertyMapping(new LinkedHashMap<>(source.getPropertyMapping()));
+        }
+        return config;
+    }
+
     public synchronized BuildSourceStatus startBuild() {
         if (!building.compareAndSet(false, true)) {
             throw new IllegalStateException("已有建图任务正在运行");
@@ -250,6 +406,11 @@ public class BuildSourceService {
             candidate.setStatus(status);
             persist(candidate);
             plan = candidate.copy();
+            try {
+                recordSuccessfulBuild(candidate);
+            } catch (Exception e) {
+                LOGGER.warn("建图成功，但写入数据源管理记录失败: " + e.getMessage());
+            }
         } catch (Exception e) {
             LOGGER.error("建图数据源任务失败", e);
             fail(candidate, e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
@@ -349,6 +510,15 @@ public class BuildSourceService {
         config.setIntersectionTolerance(source.getIntersectionTolerance());
         config.setSplitIntersections(source.getSplitIntersections());
         config.setMatchTolerance(source.getMatchTolerance());
+        config.setMatchStrategy(source.getMatchStrategy());
+        config.setStableIdColumn(source.getStableIdColumn());
+        config.setMinMatchCoverage(source.getMinMatchCoverage());
+        config.setOnUnmatched(source.getOnUnmatched());
+        config.setOnAmbiguous(source.getOnAmbiguous());
+        config.setMissingValuePolicy(source.getMissingValuePolicy());
+        if (source.getOverlayTags() != null) {
+            config.setOverlayTags(new ArrayList<>(source.getOverlayTags()));
+        }
         config.setRoadClassColumn(source.getRoadClassColumn());
         config.setSpeedColumn(source.getSpeedColumn());
         config.setDirectionColumn(source.getDirectionColumn());
@@ -403,6 +573,63 @@ public class BuildSourceService {
                 }
             }
         }
+        validateOverlaySettings(source, warnings, errors);
+    }
+
+    private void validateOverlaySettings(BuildDataSourceProperties source,
+                                        List<BuildSourceValidation.Issue> warnings,
+                                        List<BuildSourceValidation.Issue> errors) {
+        String mode = source.getMode() == null ? "add" : source.getMode().trim().toLowerCase(Locale.ROOT);
+        if (!List.of("add", "overlay").contains(mode)) {
+            errors.add(new BuildSourceValidation.Issue(
+                    source.getId(), "mode 只支持 add 或 overlay，当前值: " + source.getMode()));
+            return;
+        }
+        if (!"overlay".equals(mode)) {
+            return;
+        }
+        if ("osm".equals(source.getFormat())) {
+            errors.add(new BuildSourceValidation.Issue(
+                    source.getId(), "OSM 来源由原生解析器导入，不支持 overlay 模式"));
+            return;
+        }
+
+        String strategy = normalizeChoice(source.getMatchStrategy(), "geometry");
+        if (!List.of("geometry", "stable_id_then_geometry").contains(strategy)) {
+            errors.add(new BuildSourceValidation.Issue(
+                    source.getId(), "match_strategy 只支持 geometry 或 stable_id_then_geometry"));
+        }
+        String onUnmatched = normalizeChoice(source.getOnUnmatched(), "warn");
+        if (!List.of("warn", "error").contains(onUnmatched)) {
+            errors.add(new BuildSourceValidation.Issue(
+                    source.getId(), "on_unmatched 只支持 warn 或 error"));
+        }
+        String onAmbiguous = normalizeChoice(source.getOnAmbiguous(), "all");
+        if (!List.of("all", "best", "error").contains(onAmbiguous)) {
+            errors.add(new BuildSourceValidation.Issue(
+                    source.getId(), "on_ambiguous 只支持 all、best 或 error"));
+        }
+        String missingPolicy = normalizeChoice(source.getMissingValuePolicy(), "keep");
+        if (!List.of("keep", "clear").contains(missingPolicy)) {
+            errors.add(new BuildSourceValidation.Issue(
+                    source.getId(), "missing_value_policy 只支持 keep 或 clear"));
+        }
+        if (source.getMinMatchCoverage() != null
+                && (!Double.isFinite(source.getMinMatchCoverage())
+                || source.getMinMatchCoverage() < 0
+                || source.getMinMatchCoverage() > 1)) {
+            errors.add(new BuildSourceValidation.Issue(
+                    source.getId(), "min_match_coverage 必须在 0 到 1 之间"));
+        }
+        if ("stable_id_then_geometry".equals(strategy)
+                && (source.getStableIdColumn() == null || source.getStableIdColumn().isBlank())) {
+            warnings.add(new BuildSourceValidation.Issue(
+                    source.getId(), "未指定 stable_id_column，将尝试使用 road_id、osm_id、feature_id 等常见列"));
+        }
+        if ("clear".equals(missingPolicy)) {
+            warnings.add(new BuildSourceValidation.Issue(
+                    source.getId(), "missing_value_policy=clear 会把缺失的覆盖字段显式清零，请确认数据完整"));
+        }
     }
 
     private BuildSourcePlan normalize(BuildSourcePlan incoming) {
@@ -431,11 +658,22 @@ public class BuildSourceService {
             } else {
                 source.setFormat(normalizeFormat(source.getFormat()));
             }
-            if (source.getMode() == null || source.getMode().isBlank()) {
-                source.setMode("add");
+            source.setMode(normalizeChoice(source.getMode(), "add"));
+            source.setMatchStrategy(normalizeChoice(source.getMatchStrategy(), "geometry"));
+            source.setOnUnmatched(normalizeChoice(source.getOnUnmatched(), "warn"));
+            source.setOnAmbiguous(normalizeChoice(source.getOnAmbiguous(), "all"));
+            source.setMissingValuePolicy(normalizeChoice(source.getMissingValuePolicy(), "keep"));
+            if (source.getOverlayTags() == null) {
+                source.setOverlayTags(new ArrayList<>());
             }
         }
         return candidate;
+    }
+
+    private String normalizeChoice(String value, String defaultValue) {
+        return value == null || value.isBlank()
+                ? defaultValue
+                : value.trim().toLowerCase(Locale.ROOT);
     }
 
     private String inferFormat(Path file) {
@@ -552,6 +790,76 @@ public class BuildSourceService {
             }
         } catch (IOException e) {
             throw new IllegalStateException("保存建图数据源计划失败: " + planFile, e);
+        }
+    }
+
+    private ManagedBuildDataSource createManagedDataSource(BuildSourcePlan completedPlan) {
+        ManagedBuildDataSource managed = new ManagedBuildDataSource();
+        managed.setId(UUID.randomUUID().toString());
+        managed.setName(managedSourceName(completedPlan));
+        managed.setCreatedAt(Instant.now().toString());
+        managed.setProfiles(new ArrayList<>(completedPlan.getProfiles()));
+        managed.setSources(new ArrayList<>(completedPlan.getSources().stream()
+                .filter(BuildDataSourceProperties::isEnabled)
+                .toList()));
+        if (completedPlan.getStatus() != null) {
+            managed.setStartedAt(completedPlan.getStatus().getStartedAt());
+            managed.setFinishedAt(completedPlan.getStatus().getFinishedAt());
+        }
+        return managed;
+    }
+
+    private String managedSourceName(BuildSourcePlan completedPlan) {
+        List<BuildDataSourceProperties> sources = completedPlan.getSources().stream()
+                .filter(BuildDataSourceProperties::isEnabled)
+                .toList();
+        if (sources.isEmpty()) {
+            return "未命名建图数据源";
+        }
+        if (sources.size() == 1) {
+            BuildDataSourceProperties source = sources.get(0);
+            return source.getName() == null || source.getName().isBlank()
+                    ? source.getFile()
+                    : source.getName();
+        }
+        BuildDataSourceProperties first = sources.get(0);
+        String firstName = first.getName() == null || first.getName().isBlank()
+                ? first.getFile()
+                : first.getName();
+        return (firstName == null || firstName.isBlank() ? "首个来源" : firstName)
+                + " 等 " + sources.size() + " 个数据源";
+    }
+
+    private List<ManagedBuildDataSource> readManagedSources() {
+        if (!Files.isRegularFile(managedSourcesFile)) {
+            return new ArrayList<>();
+        }
+        try {
+            return new ArrayList<>(MAPPER.readValue(
+                    managedSourcesFile.toFile(),
+                    new TypeReference<List<ManagedBuildDataSource>>() {
+                    }));
+        } catch (IOException e) {
+            LOGGER.warn("读取数据源管理记录失败: " + managedSourcesFile, e);
+            return new ArrayList<>();
+        }
+    }
+
+    private void persistManagedSources() {
+        try {
+            Files.createDirectories(storeDirectory);
+            Path temporary = managedSourcesFile.resolveSibling(
+                    managedSourcesFile.getFileName() + ".tmp");
+            MAPPER.writeValue(temporary.toFile(), managedSources);
+            try {
+                Files.move(temporary, managedSourcesFile,
+                        StandardCopyOption.REPLACE_EXISTING,
+                        StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException e) {
+                Files.move(temporary, managedSourcesFile, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } catch (IOException e) {
+            throw new IllegalStateException("保存数据源管理记录失败: " + managedSourcesFile, e);
         }
     }
 

@@ -264,8 +264,11 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 7px;
+    gap: 4px;
+    padding: 0 2px;
     font-weight: 600;
+    font-size: 11px;
+    white-space: nowrap;
   }
   .panel-tab::after {
     content: "";
@@ -278,7 +281,7 @@
   }
   .panel-tab.active { color: var(--blue); }
   .panel-tab.active::after { background: var(--blue); }
-  .panel-tab svg { width: 17px; height: 17px; }
+  .panel-tab svg { width: 15px; height: 15px; flex: 0 0 auto; }
   .panel-content {
     min-height: 0;
     overflow-y: auto;
@@ -464,6 +467,31 @@
     font-size: 11px;
     line-height: 1.45;
   }
+  .tag-picker {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .tag-option {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 29px;
+    padding: 0 8px;
+    border: 1px solid var(--line-strong);
+    border-radius: 5px;
+    background: #fff;
+    color: #475467;
+    font-size: 10px;
+    cursor: pointer;
+  }
+  .tag-option:has(input:checked) {
+    border-color: #e3b15e;
+    background: #fff8eb;
+    color: #7a4b08;
+    font-weight: 650;
+  }
+  .tag-option input { width: 13px; height: 13px; accent-color: #d98a17; }
   .add-source-button {
     width: 100%;
     min-height: 38px;
@@ -639,6 +667,45 @@
   }
   .validation-item.error { color: var(--red); }
   .validation-item.warning { color: #7a4b08; }
+  .build-preview { display: grid; gap: 7px; margin-top: 9px; }
+  .preview-source {
+    padding: 9px 10px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: #fff;
+  }
+  .preview-source-head {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin-bottom: 6px;
+    color: #344054;
+    font-size: 11px;
+    font-weight: 680;
+  }
+  .preview-source-head span:first-child {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .preview-metrics {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px 9px;
+    color: var(--muted);
+    font-size: 10px;
+  }
+  .preview-metrics strong { color: #344054; }
+  .preview-profile-row {
+    margin-top: 5px;
+    padding-top: 5px;
+    border-top: 1px dashed #e4e8ee;
+    color: #475467;
+    font-size: 10px;
+    line-height: 1.45;
+  }
   .build-footer-actions { display: flex; gap: 8px; }
   .build-spinner {
     width: 13px;
@@ -651,6 +718,65 @@
   @keyframes spin { to { transform: rotate(360deg); } }
 
   .history-pane { padding: 16px 14px 22px; }
+  .managed-source-list { display: grid; gap: 8px; }
+  .managed-toolbar-actions { display: flex; align-items: center; gap: 7px; }
+  .managed-source-row {
+    display: grid;
+    gap: 8px;
+    padding: 11px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: #fff;
+  }
+  .managed-source-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  .managed-source-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: #344054;
+    font-size: 11px;
+    font-weight: 680;
+  }
+  .managed-source-files { display: grid; gap: 5px; }
+  .managed-source-file {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+    color: #475467;
+    font-size: 10px;
+  }
+  .managed-source-file span:last-child {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .managed-source-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    color: var(--muted);
+    font-size: 10px;
+  }
+  .managed-empty,
+  .build-empty {
+    padding: 28px 14px;
+    border: 1px dashed var(--line);
+    border-radius: 7px;
+    color: var(--muted);
+    text-align: center;
+    font-size: 11px;
+    line-height: 1.6;
+  }
   .history-toolbar {
     display: flex;
     align-items: center;
@@ -1330,6 +1456,24 @@
               <span>保存并校验后可以开始重建整张路由图。</span>
             </div>
             <div id="build-validation" class="validation-list"></div>
+            <div id="build-preview" class="build-preview"></div>
+          </div>
+
+          <div class="form-section">
+            <div class="section-head">
+              <div>
+                <h2>数据源管理</h2>
+                <p>建图完成后，本次使用的数据源会记录在这里</p>
+              </div>
+              <div class="managed-toolbar-actions">
+                <span id="managed-source-count" class="version-count">0</span>
+                <button id="refresh-managed-sources" class="icon-button" type="button"
+                        data-tooltip="刷新数据源管理" aria-label="刷新数据源管理">
+                  <i data-lucide="refresh-cw"></i>
+                </button>
+              </div>
+            </div>
+            <div id="managed-source-list" class="managed-source-list"></div>
           </div>
 
           <div class="create-footer">
@@ -1339,7 +1483,7 @@
             <div class="build-footer-actions">
               <button id="build-validate" class="secondary-button" type="button">
                 <i data-lucide="shield-check"></i>
-                校验
+                预检
               </button>
               <button id="build-save" class="secondary-button" type="button">
                 <i data-lucide="save"></i>
@@ -1460,6 +1604,16 @@ const PROFILE_LABELS = {
   wheelchair: '轮椅',
   'public-transport': '公共交通'
 };
+const OVERLAY_FIELDS = [
+  { key: 'maxheight', label: '限高' },
+  { key: 'maxwidth', label: '限宽' },
+  { key: 'maxweight', label: '限重' },
+  { key: 'maxlength', label: '限长' },
+  { key: 'maxaxleload', label: '轴荷' },
+  { key: 'maxgradient', label: '坡度' },
+  { key: 'maxforddepth', label: '涉水' },
+  { key: 'maxbridgeload', label: '桥载' }
+];
 
 const state = {
   networks: [],
@@ -1475,6 +1629,8 @@ const state = {
   buildSourceSequence: 0,
   buildStatus: null,
   buildValidation: null,
+  buildPreview: null,
+  managedSources: [],
   buildPolling: null,
   buildBusy: false,
   busy: false,
@@ -1499,10 +1655,14 @@ const els = {
   buildSummary: document.getElementById('build-summary'),
   buildStatus: document.getElementById('build-status'),
   buildValidation: document.getElementById('build-validation'),
+  buildPreview: document.getElementById('build-preview'),
   buildUpdatedAt: document.getElementById('build-updated-at'),
   buildValidate: document.getElementById('build-validate'),
   buildSave: document.getElementById('build-save'),
   buildStart: document.getElementById('build-start'),
+  managedSourceList: document.getElementById('managed-source-list'),
+  managedSourceCount: document.getElementById('managed-source-count'),
+  refreshManagedSources: document.getElementById('refresh-managed-sources'),
   versionList: document.getElementById('version-list'),
   versionCount: document.getElementById('version-count'),
   inspector: document.getElementById('inspector'),
@@ -1621,7 +1781,14 @@ function newSource() {
     mode: 'add',
     snapRadius: 25,
     matchTolerance: 20,
-    overlayTags: 'maxheight,maxwidth,maxweight,maxlength,maxaxleload,maxgradient,maxforddepth,maxbridgeload',
+    matchStrategy: 'stable_id_then_geometry',
+    stableIdColumn: '',
+    minMatchCoverage: 0.8,
+    onUnmatched: 'warn',
+    onAmbiguous: 'all',
+    missingValuePolicy: 'keep',
+    overlayTags: OVERLAY_FIELDS.map(field => field.key),
+    propertyMapping: '',
     tags: ''
   };
 }
@@ -1687,12 +1854,61 @@ function renderSources() {
                        value="${escapeHtml(source.matchTolerance)}" />
               </div>
               <div class="source-field">
-                <label>覆盖字段</label>
-                <input type="text" data-source-field="overlayTags" data-source-key="${source.key}"
-                       value="${escapeHtml(source.overlayTags)}" />
+                <label>匹配方式</label>
+                <select data-source-field="matchStrategy" data-source-key="${source.key}">
+                  <option value="stable_id_then_geometry"
+                          ${source.matchStrategy !== 'geometry' ? 'selected' : ''}>稳定 ID 优先</option>
+                  <option value="geometry" ${source.matchStrategy === 'geometry' ? 'selected' : ''}>仅几何</option>
+                </select>
               </div>
             </div>
-            <div class="source-note">按几何匹配已有路网，并覆盖限高、限宽、限重等属性。</div>
+            <div class="source-grid">
+              <div class="source-field">
+                <label>稳定 ID 列</label>
+                <input type="text" data-source-field="stableIdColumn" data-source-key="${source.key}"
+                       value="${escapeHtml(source.stableIdColumn)}" placeholder="road_id" />
+              </div>
+              <div class="source-field">
+                <label>最低覆盖率</label>
+                <input type="number" min="0" max="1" step="0.05"
+                       data-source-field="minMatchCoverage" data-source-key="${source.key}"
+                       value="${escapeHtml(source.minMatchCoverage)}" />
+              </div>
+            </div>
+            <div class="source-grid">
+              <div class="source-field">
+                <label>未匹配策略</label>
+                <select data-source-field="onUnmatched" data-source-key="${source.key}">
+                  <option value="warn" ${source.onUnmatched !== 'error' ? 'selected' : ''}>警告并跳过</option>
+                  <option value="error" ${source.onUnmatched === 'error' ? 'selected' : ''}>阻止建图</option>
+                </select>
+              </div>
+              <div class="source-field">
+                <label>多匹配策略</label>
+                <select data-source-field="onAmbiguous" data-source-key="${source.key}">
+                  <option value="all" ${source.onAmbiguous === 'all' ? 'selected' : ''}>全部覆盖</option>
+                  <option value="best" ${source.onAmbiguous === 'best' ? 'selected' : ''}>最优边</option>
+                  <option value="error" ${source.onAmbiguous === 'error' ? 'selected' : ''}>阻止建图</option>
+                </select>
+              </div>
+            </div>
+            <div class="source-field">
+              <label>缺失值策略</label>
+              <select data-source-field="missingValuePolicy" data-source-key="${source.key}">
+                <option value="keep" ${source.missingValuePolicy !== 'clear' ? 'selected' : ''}>保留原值</option>
+                <option value="clear" ${source.missingValuePolicy === 'clear' ? 'selected' : ''}>显式清除</option>
+              </select>
+            </div>
+            <div class="source-field">
+              <label>覆盖字段</label>
+              ${renderOverlayTagPicker('source', source.key, source.overlayTags)}
+            </div>
+            <div class="source-field">
+              <label>属性名映射</label>
+              <input type="text" data-source-field="propertyMapping" data-source-key="${source.key}"
+                     value="${escapeHtml(source.propertyMapping)}" placeholder="限高=maxheight,限重=maxweight" />
+            </div>
+            <div class="source-note">先按稳定 ID 匹配已有道路，未命中时再按几何覆盖指定字段；缺失字段默认保留原值。</div>
           `}
         </div>
       </article>
@@ -1719,6 +1935,32 @@ function parseTagText(value) {
   return tags;
 }
 
+function normalizeOverlayTags(value) {
+  const values = Array.isArray(value)
+    ? value
+    : String(value || '').split(',');
+  return values
+    .map(tag => String(tag || '').trim())
+    .filter((tag, index, all) => tag && all.indexOf(tag) === index);
+}
+
+function renderOverlayTagPicker(kind, key, selected) {
+  const active = new Set(normalizeOverlayTags(selected));
+  const dataAttribute = kind === 'build' ? 'data-build-tag' : 'data-source-tag';
+  const dataKey = kind === 'build' ? 'data-build-key' : 'data-source-key';
+  return `
+    <div class="tag-picker">
+      ${OVERLAY_FIELDS.map(field => `
+        <label class="tag-option" title="${field.key}">
+          <input type="checkbox" ${dataAttribute}="${field.key}" ${dataKey}="${key}"
+                 ${active.has(field.key) ? 'checked' : ''} />
+          ${field.label}
+        </label>
+      `).join('')}
+    </div>
+  `;
+}
+
 function newBuildSource(format = 'geopackage') {
   state.buildSourceSequence++;
   const id = window.crypto?.randomUUID
@@ -1739,6 +1981,13 @@ function newBuildSource(format = 'geopackage') {
     intersection_tolerance: 1,
     split_intersections: true,
     match_tolerance: 10,
+    match_strategy: 'stable_id_then_geometry',
+    stable_id_column: '',
+    min_match_coverage: 0.8,
+    on_unmatched: 'warn',
+    on_ambiguous: 'all',
+    missing_value_policy: 'keep',
+    overlay_tags: OVERLAY_FIELDS.map(field => field.key),
     road_class_column: '',
     speed_column: '',
     direction_column: '',
@@ -1770,6 +2019,11 @@ function normalizeBuildSource(source) {
     ...source,
     id: source?.id || source?.key || base.id,
     enabled: source?.enabled !== false,
+    overlay_tags: normalizeOverlayTags(source?.overlay_tags ?? base.overlay_tags),
+    match_strategy: source?.match_strategy || base.match_strategy,
+    on_unmatched: source?.on_unmatched || base.on_unmatched,
+    on_ambiguous: source?.on_ambiguous || base.on_ambiguous,
+    missing_value_policy: source?.missing_value_policy || base.missing_value_policy,
     tags: source?.tags || {},
     property_mapping: source?.property_mapping || {}
   };
@@ -1791,7 +2045,10 @@ function renderBuildProfiles() {
 
 function renderBuildSources() {
   if (!state.buildSources.length) {
-    state.buildSources.push(newBuildSource());
+    els.buildSources.innerHTML = '<div class="build-empty">尚未添加建图数据源，点击下方“添加数据源”开始配置</div>';
+    updateBuildSummary();
+    refreshIcons(els.buildSources);
+    return;
   }
   els.buildSources.innerHTML = state.buildSources.map((source, index) => {
     const key = buildSourceKey(source);
@@ -1882,12 +2139,12 @@ function renderBuildSources() {
           ${!isOsm ? `
             <div class="build-source-grid">
               <div class="source-field">
-                <label>导入模式</label>
+                <label>导入方式</label>
                 <div class="segmented">
                   <button type="button" data-build-mode="${key}" data-mode="add"
-                          class="${source.mode !== 'overlay' ? 'active' : ''}">add</button>
+                          class="${source.mode !== 'overlay' ? 'active' : ''}">新增道路</button>
                   <button type="button" data-build-mode="${key}" data-mode="overlay"
-                          class="${source.mode === 'overlay' ? 'active' : ''}">overlay</button>
+                          class="${source.mode === 'overlay' ? 'active' : ''}">更新属性</button>
                 </div>
               </div>
               <div class="source-field">
@@ -1898,6 +2155,59 @@ function renderBuildSources() {
                        value="${escapeHtml(source.mode === 'overlay' ? source.match_tolerance : source.snap_radius)}" />
               </div>
             </div>
+            ${source.mode === 'overlay' ? `
+              <div class="build-source-grid">
+                <div class="source-field">
+                  <label>匹配方式</label>
+                  <select data-build-field="match_strategy" data-build-key="${key}">
+                    <option value="stable_id_then_geometry"
+                            ${source.match_strategy !== 'geometry' ? 'selected' : ''}>稳定 ID 优先</option>
+                    <option value="geometry" ${source.match_strategy === 'geometry' ? 'selected' : ''}>仅几何</option>
+                  </select>
+                </div>
+                <div class="source-field">
+                  <label>稳定 ID 列</label>
+                  <input type="text" data-build-field="stable_id_column" data-build-key="${key}"
+                         value="${escapeHtml(source.stable_id_column)}" placeholder="road_id" />
+                </div>
+              </div>
+              <div class="build-source-grid">
+                <div class="source-field">
+                  <label>最低覆盖率（0-1）</label>
+                  <input type="number" min="0" max="1" step="0.05"
+                         data-build-field="min_match_coverage" data-build-key="${key}"
+                         value="${escapeHtml(source.min_match_coverage)}" />
+                </div>
+                <div class="source-field">
+                  <label>缺失值策略</label>
+                  <select data-build-field="missing_value_policy" data-build-key="${key}">
+                    <option value="keep" ${source.missing_value_policy !== 'clear' ? 'selected' : ''}>保留原值</option>
+                    <option value="clear" ${source.missing_value_policy === 'clear' ? 'selected' : ''}>显式清除</option>
+                  </select>
+                </div>
+              </div>
+              <div class="build-source-grid">
+                <div class="source-field">
+                  <label>未匹配策略</label>
+                  <select data-build-field="on_unmatched" data-build-key="${key}">
+                    <option value="warn" ${source.on_unmatched !== 'error' ? 'selected' : ''}>警告并跳过</option>
+                    <option value="error" ${source.on_unmatched === 'error' ? 'selected' : ''}>阻止建图</option>
+                  </select>
+                </div>
+                <div class="source-field">
+                  <label>多匹配策略</label>
+                  <select data-build-field="on_ambiguous" data-build-key="${key}">
+                    <option value="all" ${source.on_ambiguous === 'all' ? 'selected' : ''}>全部覆盖</option>
+                    <option value="best" ${source.on_ambiguous === 'best' ? 'selected' : ''}>最优边</option>
+                    <option value="error" ${source.on_ambiguous === 'error' ? 'selected' : ''}>阻止建图</option>
+                  </select>
+                </div>
+              </div>
+              <div class="source-field">
+                <label>覆盖字段</label>
+                ${renderOverlayTagPicker('build', key, source.overlay_tags)}
+              </div>
+            ` : ''}
             <div class="build-source-grid">
               <div class="source-field">
                 <label>端点聚类（米）</label>
@@ -1962,7 +2272,9 @@ function renderBuildSources() {
 }
 
 function updateBuildSummary() {
-  const selected = state.buildSources.filter(source => source.enabled !== false).length;
+  const selected = state.buildSources.filter(
+    source => source.enabled !== false && source.file
+  ).length;
   const profiles = state.buildPlan?.profiles?.length || 0;
   els.buildSummary.innerHTML = `<strong>${selected}</strong> 个来源 · <strong>${profiles}</strong> 个 Profile`;
 }
@@ -1988,6 +2300,7 @@ function renderBuildStatus() {
   els.buildValidation.innerHTML = issues.map(issue => `
     <div class="validation-item ${issue.level}">${escapeHtml(issue.message)}</div>
   `).join('');
+  renderBuildPreview();
   els.buildUpdatedAt.textContent = state.buildPlan?.updated_at
     ? `最近保存 ${formatDate(state.buildPlan.updated_at)}`
     : '尚未保存配置';
@@ -2001,6 +2314,115 @@ function renderBuildStatus() {
   refreshIcons(els.buildStart);
 }
 
+function renderBuildPreview() {
+  const preview = state.buildPreview;
+  if (!preview?.sources?.length) {
+    els.buildPreview.innerHTML = '';
+    return;
+  }
+  const graphWarning = preview.graphPreviewAvailable
+    ? ''
+    : '<div class="validation-item warning">当前图尚未加载，本次预检只包含文件统计。</div>';
+  els.buildPreview.innerHTML = graphWarning + preview.sources.map(source => {
+    const profiles = (source.profiles || []).map(profile => {
+      const label = PROFILE_LABELS[profile.profile] || profile.profile;
+      if (profile.warning) {
+        return `<div class="preview-profile-row">${escapeHtml(label)}：${escapeHtml(profile.warning)}</div>`;
+      }
+      return `
+        <div class="preview-profile-row">
+          ${escapeHtml(label)}：
+          匹配 <strong>${profile.matchedFeatures || 0}</strong> 个要素 /
+          <strong>${profile.matchedEdges || 0}</strong> 条边，
+          未匹配 <strong>${profile.unmatchedFeatures || 0}</strong>，
+          多匹配 <strong>${profile.ambiguousFeatures || 0}</strong>
+        </div>
+      `;
+    }).join('');
+    return `
+      <div class="preview-source">
+        <div class="preview-source-head">
+          <span title="${escapeHtml(source.name || '')}">${escapeHtml(source.name || '未命名来源')}</span>
+          <span class="format-badge">${escapeHtml(source.mode || 'add')}</span>
+        </div>
+        <div class="preview-metrics">
+          ${source.featureCount != null ? `<span>要素 <strong>${source.featureCount}</strong></span>` : ''}
+          ${source.segmentCount != null ? `<span>线段 <strong>${source.segmentCount}</strong></span>` : ''}
+          ${source.lengthMeters != null ? `<span>长度 <strong>${formatLength(source.lengthMeters)}</strong></span>` : ''}
+          ${source.warning ? `<span>${escapeHtml(source.warning)}</span>` : ''}
+        </div>
+        ${profiles}
+      </div>
+    `;
+  }).join('');
+}
+
+function renderManagedSources() {
+  els.managedSourceCount.textContent = String(state.managedSources.length);
+  if (!state.managedSources.length) {
+    els.managedSourceList.innerHTML = `
+      <div class="managed-empty">
+        建图完成后，本次使用的数据源会出现在这里。
+      </div>
+    `;
+    return;
+  }
+  els.managedSourceList.innerHTML = state.managedSources.map(source => {
+    const files = (source.sources || []).map(fileSource => `
+      <div class="managed-source-file">
+        <span class="format-badge">${escapeHtml(fileSource.format || 'file')}</span>
+        <span title="${escapeHtml(fileSource.file || '')}">${escapeHtml(fileSource.name || fileNameFromPath(fileSource.file) || '未命名文件')}</span>
+      </div>
+    `).join('');
+    const profiles = (source.profiles || []).map(profile => `
+      <span class="profile-option" title="${escapeHtml(profile)}">
+        ${escapeHtml(PROFILE_LABELS[profile] || profile)}
+      </span>
+    `).join(' ');
+    return `
+      <article class="managed-source-row" data-managed-source="${escapeHtml(source.id)}">
+        <div class="managed-source-head">
+          <span class="source-index">${icon('database')}</span>
+          <span class="managed-source-name" title="${escapeHtml(source.name || '')}">${escapeHtml(source.name || '未命名数据源')}</span>
+          <button class="icon-button" type="button" data-delete-managed-source="${escapeHtml(source.id)}"
+                  data-tooltip="删除数据源管理记录" aria-label="删除数据源管理记录">
+            ${icon('trash-2')}
+          </button>
+        </div>
+        <div class="managed-source-files">${files || '<span class="path-help">无文件信息</span>'}</div>
+        <div class="managed-source-footer">
+          <span>${profiles || '未记录 Profile'}</span>
+          <span>${escapeHtml(formatDate(source.finished_at || source.created_at))}</span>
+        </div>
+      </article>
+    `;
+  }).join('');
+  refreshIcons(els.managedSourceList);
+}
+
+async function loadManagedSources() {
+  const data = await api('/build-sources/managed');
+  state.managedSources = data.sources || [];
+  renderManagedSources();
+}
+
+async function deleteManagedSource(id) {
+  const source = state.managedSources.find(item => item.id === id);
+  if (!source) return;
+  const confirmed = await askConfirm({
+    title: '删除数据源管理记录',
+    message: `确定删除“${source.name || '该数据源'}”？原始文件和当前路由图不会被删除。`,
+    acceptText: '删除记录'
+  });
+  if (!confirmed) return;
+  const data = await api(`/build-sources/managed/${encodeURIComponent(id)}`, {
+    method: 'DELETE'
+  });
+  state.managedSources = data.sources || [];
+  renderManagedSources();
+  toast('数据源管理记录已删除', 'success');
+}
+
 function collectBuildPlan() {
   const profiles = state.buildPlan?.profiles || [];
   return {
@@ -2008,7 +2430,8 @@ function collectBuildPlan() {
     profiles: [...profiles],
     sources: state.buildSources.map(source => {
       const output = { ...source };
-      ['snap_radius', 'endpoint_snap_tolerance', 'intersection_tolerance', 'match_tolerance']
+      ['snap_radius', 'endpoint_snap_tolerance', 'intersection_tolerance',
+        'match_tolerance', 'min_match_coverage']
         .forEach(field => {
           if (output[field] !== '' && output[field] != null) output[field] = Number(output[field]);
         });
@@ -2074,25 +2497,27 @@ async function loadBuildState() {
   state.buildProfiles = data.profiles || [];
   state.buildPlan = data.plan || { version: 1, profiles: [], sources: [] };
   state.buildSources = (state.buildPlan.sources || []).map(normalizeBuildSource);
-  state.buildValidation = data.validation || null;
+  state.buildValidation = state.buildSources.length ? data.validation || null : null;
+  state.buildPreview = null;
   state.buildStatus = data.status || state.buildPlan.status || null;
-  if (!state.buildSources.length) {
-    state.buildSources = [newBuildSource('osm'), newBuildSource('geopackage')];
-  }
+  state.managedSources = data.managedSources || [];
   renderBuildProfiles();
   renderBuildSources();
   renderBuildStatus();
+  renderManagedSources();
   if (state.buildStatus?.state === 'BUILDING') startBuildPolling();
 }
 
 async function validateBuildPlan(showToast = true) {
   const plan = collectBuildPlan();
-  const validation = await api('/build-sources/validate', {
+  const preview = await api('/build-sources/preview', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(plan)
   });
+  const validation = preview.validation;
   state.buildValidation = validation;
+  state.buildPreview = preview;
   renderBuildStatus();
   if (showToast) {
     toast(validation.valid ? '建图数据源校验通过' : `发现 ${validation.errors?.length || 0} 个错误`,
@@ -2112,6 +2537,7 @@ async function saveBuildPlan(showToast = true) {
   state.buildProfiles = response.profiles || state.buildProfiles;
   state.buildSources = (response.plan.sources || []).map(normalizeBuildSource);
   state.buildValidation = response.validation;
+  state.buildPreview = null;
   state.buildStatus = response.plan.status;
   renderBuildProfiles();
   renderBuildSources();
@@ -2148,11 +2574,13 @@ function startBuildPolling() {
       state.buildPlan = data.plan;
       state.buildStatus = data.status || data.plan?.status;
       state.buildValidation = data.validation;
+      state.buildPreview = null;
       renderBuildStatus();
       if (!['BUILDING'].includes(state.buildStatus?.state)) {
         stopBuildPolling();
         if (state.buildStatus?.state === 'READY') {
-          toast('路由图重建完成', 'success');
+          toast('路由图重建完成，本次数据源已移入数据源管理', 'success');
+          await loadBuildState();
           await loadNetworks();
           await loadNetwork();
         } else if (state.buildStatus?.state === 'FAILED') {
@@ -2606,6 +3034,10 @@ function switchPane(pane) {
     renderBuildProfiles();
     renderBuildSources();
     renderBuildStatus();
+    renderManagedSources();
+    loadManagedSources().catch(error => {
+      toast(`读取数据源管理失败：${error.message}`, 'error');
+    });
   }
 }
 
@@ -2660,6 +3092,19 @@ function validateMetadata() {
       throw new Error(`文件名重复：${source.file.name}`);
     }
     names.add(source.file.name);
+    if (source.mode === 'overlay') {
+      if (!normalizeOverlayTags(source.overlayTags).length) {
+        throw new Error(`${source.file.name} 未选择任何覆盖字段`);
+      }
+      const tolerance = Number(source.matchTolerance);
+      if (!Number.isFinite(tolerance) || tolerance <= 0) {
+        throw new Error(`${source.file.name} 的匹配容差必须大于 0`);
+      }
+      const coverage = Number(source.minMatchCoverage);
+      if (!Number.isFinite(coverage) || coverage < 0 || coverage > 1) {
+        throw new Error(`${source.file.name} 的最低覆盖率必须在 0 到 1 之间`);
+      }
+    }
   }
 }
 
@@ -2681,8 +3126,15 @@ async function createVersion() {
           if (Object.keys(tags).length) item.tags = tags;
         } else {
           item.match_tolerance = Number(source.matchTolerance || 20);
-          item.overlay_tags = String(source.overlayTags || '')
-            .split(',').map(value => value.trim()).filter(Boolean);
+          item.match_strategy = source.matchStrategy || 'stable_id_then_geometry';
+          item.stable_id_column = source.stableIdColumn || '';
+          item.min_match_coverage = Number(source.minMatchCoverage || 0);
+          item.on_unmatched = source.onUnmatched || 'warn';
+          item.on_ambiguous = source.onAmbiguous || 'all';
+          item.missing_value_policy = source.missingValuePolicy || 'keep';
+          item.overlay_tags = normalizeOverlayTags(source.overlayTags);
+          const mapping = parseTagText(source.propertyMapping);
+          if (Object.keys(mapping).length) item.property_mapping = mapping;
         }
         return item;
       })
@@ -2907,6 +3359,22 @@ els.buildSources.addEventListener('change', event => {
     }
     return;
   }
+  const tag = event.target.closest('[data-build-tag]');
+  if (tag) {
+    const source = state.buildSources.find(item => buildSourceKey(item) === tag.dataset.buildKey);
+    if (source) {
+      const tags = new Set(normalizeOverlayTags(source.overlay_tags));
+      if (tag.checked) tags.add(tag.dataset.buildTag);
+      else if (tags.size > 1) tags.delete(tag.dataset.buildTag);
+      else {
+        tag.checked = true;
+        toast('至少保留一个覆盖字段', 'warning');
+        return;
+      }
+      source.overlay_tags = [...tags];
+    }
+    return;
+  }
   const field = event.target.closest('[data-build-field]');
   if (field) {
     const source = state.buildSources.find(item => buildSourceKey(item) === field.dataset.buildKey);
@@ -2986,7 +3454,6 @@ els.buildSources.addEventListener('click', event => {
   if (removeButton) {
     state.buildSources = state.buildSources.filter(
       item => buildSourceKey(item) !== removeButton.dataset.removeBuildSource);
-    if (!state.buildSources.length) state.buildSources.push(newBuildSource());
     renderBuildSources();
   }
 });
@@ -3014,11 +3481,42 @@ els.buildSave.addEventListener('click', async () => {
 });
 
 els.buildStart.addEventListener('click', startBuild);
+els.refreshManagedSources.addEventListener('click', async () => {
+  try {
+    await loadManagedSources();
+    toast('数据源管理已刷新', 'success');
+  } catch (error) {
+    toast(error.message || String(error), 'error');
+  }
+});
+els.managedSourceList.addEventListener('click', event => {
+  const button = event.target.closest('[data-delete-managed-source]');
+  if (!button) return;
+  deleteManagedSource(button.dataset.deleteManagedSource).catch(error => {
+    toast(error.message || String(error), 'error');
+  });
+});
 
 els.sources.addEventListener('change', event => {
   const fileInput = event.target.closest('[data-file-source]');
   if (fileInput) {
     handleSourceFileChange(fileInput.dataset.fileSource, fileInput.files?.[0]);
+    return;
+  }
+  const tag = event.target.closest('[data-source-tag]');
+  if (tag) {
+    const source = state.sources.find(item => item.key === tag.dataset.sourceKey);
+    if (source) {
+      const tags = new Set(normalizeOverlayTags(source.overlayTags));
+      if (tag.checked) tags.add(tag.dataset.sourceTag);
+      else if (tags.size > 1) tags.delete(tag.dataset.sourceTag);
+      else {
+        tag.checked = true;
+        toast('至少保留一个覆盖字段', 'warning');
+        return;
+      }
+      source.overlayTags = [...tags];
+    }
     return;
   }
   const field = event.target.closest('[data-source-field]');

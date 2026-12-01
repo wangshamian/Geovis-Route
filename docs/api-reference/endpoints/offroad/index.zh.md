@@ -54,7 +54,7 @@ curl -X POST http://localhost:8082/gr/offroad \
   ↓ ④ A* 八邻域搜索，代价为坡度与地表折减后的通行时间
   ↓ ⑤ 视线拉直 → Douglas-Peucker 抽稀 → Chaikin 平滑
   ↓ ⑥ 等距重采样计算高程剖面与统计
-输出：LineString + summary + surfaces + elevation + barriers
+输出：LineString + summary + surfaces + elevation + water_depth + barriers
 ```
 
 ### 2.2 走廊式搜索范围
@@ -142,6 +142,15 @@ h = octile × grid_interval / (基准速度 / 3.6)
 
 因此 `summary.max_slope` **可能大于** `max_slope`，后者是判定阈值，前者是路径沿线的实际地形坡度。
 
+### 2.8 水深剖面与涉水判断
+
+- 沿与高程剖面相同的路径站点采样离线水深栅格，最多 128 个点。
+- 同一连续水域内的采样点会切分为一个涉水段，返回最大水深、涉水里程与最深点坐标。
+- `maximum_ford_depth` 表示车辆允许的最大涉水深度。路径最大水深超过该值时，`summary.exceeds_ford_depth` 为 `true`。
+- 水深只来自图层真实像元，非水域、图层范围外或像元值为 0 时返回“无数据”，不会用 0 冒充浅水。
+
+当前内置 `bathymetry/gebco-taiwan.png` 来自 GEBCO 2026 的 15 角秒近海海底地形，适合判断近岸水域深浅，不包含实时河流、水库或涉水点深度。若要用于内河或工兵涉水判定，应替换为更高分辨率的本地水深栅格。
+
 ## 3. 接口说明
 
 ### 3.1 请求
@@ -154,6 +163,11 @@ h = octile × grid_interval / (基准速度 / 3.6)
 | `grid_interval` | `number` | 否 | `50` | 网格边长（米），允许范围 `10 ~ 1000` |
 | `max_slope` | `number` | 否 | `20` | 最大可通行坡度（度），允许范围 `1 ~ 60` |
 | `vehicle` | `string` | 否 | `offroad-car` | 交通工具，用于估算耗时，可选值见下表 |
+| `maximum_ford_depth` | `number` | 否 | 随车型 | 车辆最大涉水深度（米），允许范围 `0 ~ 10` |
+| `military_type` | `string` | 否 | `wheeled` | 军车类型：`wheeled`、`tracked`、`logistics` |
+| `restrictions` | `object` | 否 | — | 军车物理通过性与数据策略，详见下文 |
+| `avoid_polygons` | GeoJSON Geometry | 否 | — | 任务禁行区，网格中心落入面内时禁止通行 |
+| `data_policy` | `string` | 否 | `warn` | 数据缺失策略：`warn` 或 `block` |
 
 交通工具与平均通行速度：
 
@@ -161,11 +175,183 @@ h = octile × grid_interval / (基准速度 / 3.6)
 | --- | --- | --- |
 | `offroad-car` | 越野车 | 20 km/h |
 | `offroad-truck` | 越野卡车 | 15 km/h |
+| `military-wheeled` | 轮式军车 | 30 km/h |
+| `military-tracked` | 履带军车 | 20 km/h |
+| `military-logistics` | 后勤运输 | 15 km/h |
 | `motorcycle` | 摩托车 | 35 km/h |
 | `bicycle` | 自行车 | 12 km/h |
 | `foot` | 徒步 | 5 km/h |
 
-`vehicle` 决定越野基准速度，进而影响 A* 的时间代价、路径选择与 `summary.duration`；坡度判定仍只由 `max_slope` 控制。
+`vehicle` 决定越野基准速度，进而影响 A* 的时间代价、路径选择与 `summary.duration`。直接使用 `military-wheeled`、`military-tracked` 或 `military-logistics` 时，服务会自动推导对应军车类型和通过性默认值；旧请求中的 `vehicle=military-hybrid` 与独立 `military_type` 仍然兼容。
+
+车型默认最大涉水深度：越野车 `0.5 m`、越野卡车 `0.8 m`、轮式军车 `0.8 m`、履带军车 `1.0 m`、后勤运输 `0.5 m`、摩托车 `0.3 m`、自行车 `0.2 m`、徒步 `0.5 m`。
+
+#### 3.1.1 军车限制
+
+`restrictions` 支持以下字段：
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `maximum_gradient` | number | 最大爬坡能力，单位百分比，例如 `36.4` 表示约 20° |
+| `maximum_ford_depth` | number | 最大涉水深度，单位米 |
+| `maximum_bridge_load` | number | 可通过桥梁承载，单位吨；混合路由用于公路边过滤 |
+| `max_lateral_slope` | number | 最大横向坡度，单位度；当前无独立横坡数据时返回警告 |
+| `min_ground_bearing_kpa` | number | 最小地面承载力，单位 kPa；当前无承载力数据时返回警告 |
+| `height` / `width` / `length` | number | 车辆外廓尺寸，单位米 |
+| `weight` / `axleload` | number | 车辆重量与轴荷，单位吨 |
+| `hazmat` | boolean | 是否运输危险品 |
+| `data_policy` | string | 水深等关键数据缺失时的处理方式 |
+
+有效最大坡度按 `max_slope` 与 `maximum_gradient` 中更严格者计算：
+
+```text
+effective_max_slope = min(
+  max_slope,
+  atan(maximum_gradient / 100) × 180 / π
+)
+```
+
+军车限制示例：
+
+```json
+{
+  "coordinates": [[121.517089, 25.047764], [121.572668, 25.026994]],
+  "grid_interval": 50,
+  "max_slope": 20,
+  "vehicle": "military-tracked",
+  "military_type": "tracked",
+  "restrictions": {
+    "maximum_gradient": 57.7,
+    "maximum_ford_depth": 1.0,
+    "maximum_bridge_load": 40,
+    "height": 3.4,
+    "width": 3.2,
+    "weight": 35,
+    "axleload": 12,
+    "data_policy": "block"
+  },
+  "avoid_polygons": {
+    "type": "Polygon",
+    "coordinates": [[
+      [121.54, 25.03],
+      [121.55, 25.03],
+      [121.55, 25.04],
+      [121.54, 25.03]
+    ]]
+  }
+}
+```
+
+水深超过 `maximum_ford_depth` 时网格直接关闭；水深未超限时允许涉水，但越野速度按 `0.35` 折减。水深数据缺失时：
+
+- `data_policy=block`：水体网格关闭。
+- `data_policy=warn`：返回警告；由于缺少可涉水证据，水体网格仍按 WorldCover 禁行处理。
+
+### 3.1.2 混合路由限制
+
+`POST /hybrid` 复用上述限制，并增加 `hybrid_constraints`：
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `max_offroad_ratio` | number | 最大越野比例，范围 `0 ~ 1` |
+| `max_mode_switches` | integer | 最大公路/越野切换次数 |
+| `allow_offroad_bypass` | boolean | 是否允许从越野绕过受限道路；默认 `false` |
+
+```json
+{
+  "coordinates": [[121.517089, 25.047764], [121.572668, 25.026994]],
+  "grid_interval": 50,
+  "max_slope": 20,
+  "vehicle": "military-hybrid",
+  "profile": "driving-military",
+  "military_type": "logistics",
+  "strategy": "road",
+  "restrictions": {
+    "maximum_gradient": 26.8,
+    "maximum_ford_depth": 0.5,
+    "maximum_bridge_load": 40,
+    "height": 3.4,
+    "width": 3.0,
+    "weight": 28,
+    "axleload": 10,
+    "data_policy": "block"
+  },
+  "hybrid_constraints": {
+    "max_offroad_ratio": 0.35,
+    "max_mode_switches": 3,
+    "allow_offroad_bypass": false
+  }
+}
+```
+
+混合路由的公路边依次执行基础通行权、限高限宽、坡度和涉水、桥载检查。同一网格有多条道路时，选择满足全部限制后速度最高的道路。比例或切换次数不满足时，服务会先提高越野/切换代价重新搜索；仍不满足则返回空路径和 `constraint_violations`。
+
+### 3.1.3 动态涉水 GeoTIFF 多图层
+
+正式动态涉水评估通过 `water_model` 选择水域模型：
+
+```json
+{
+  "water_model": {
+    "domain": "taiwan-dynamic-water",
+    "scenario": "rising-water",
+    "observation_time": "2026-11-30T12:00:00+08:00",
+    "water_surface_mode": "scenario",
+    "data_policy": "block"
+  }
+}
+```
+
+水域模型目录由 `ors.offroad.water_model_root` 配置，每个域包含：
+
+- `manifest.json`
+- 水下 DEM、水面高程、流速、承载力、软化程度、涨水速度等 GeoTIFF。
+- `vectors/water_crossings.geojson` 涉水点、ford、桥梁和涵洞。
+- `scenarios/*.json` 水位和条件场景。
+
+当前提供两个水域模型：
+
+| `domain` | 覆盖范围 | 用途 |
+| --- | --- | --- |
+| `taiwan-dynamic-water` | `118.15E~122.10E, 21.80N~26.40N`，包含台湾本岛、澎湖、金门、马祖、绿岛和兰屿 | 全台覆盖、接口和筛选回归 |
+| `taipei-military-test` | 台北测试区 | 精细阈值和桥涵控制实验 |
+
+全台模型使用 GEBCO 提供近岸和海底河床、WorldCover 提供水体和湿地范围；内河水深、流速、承载力、软化程度和涨水速度是合成测试字段，不能直接用于现地涉水决策。
+
+`water_surface_mode` 当前支持 `scenario` 和 `raster`。`scenario` 按场景文件覆盖水面、流速或河床图层；`raster` 直接使用清单中的当前栅格。水位站、潮位模型和人工水位适配器尚未接入。
+
+每个图层可声明 `vertical_datum`、`vertical_offset_to_common_m` 和 `sha256`。不同垂直基准必须提供转换偏移，否则模型拒绝加载；存在 `sha256` 时会校验文件完整性。
+
+运行时水深：
+
+```text
+water_depth = water_surface - bed_elevation
+effective_bearing_kpa = bed_bearing_kpa × (1 - softness)
+```
+
+新增限制字段：
+
+| 字段 | 说明 |
+| --- | --- |
+| `maximum_ford_length` | 最大涉水长度（米） |
+| `maximum_flow_velocity_mps` | 最大允许流速（m/s） |
+| `maximum_bed_softness` | 最大河床软化程度，0～1 |
+| `maximum_entry_slope` | 最大入口坡度（度） |
+| `maximum_exit_slope` | 最大出口坡度（度） |
+| `maximum_water_rise_m_per_h` | 最大水位上涨速度（m/h） |
+| `minimum_crossing_width_m` | 最小涉水点或桥涵净宽（米） |
+| `safety_margin_depth_m` | 水深安全余量（米） |
+| `safety_margin_width_m` | 单侧宽度安全余量（米） |
+
+响应增加：
+
+- `water_model`：水域、场景、观测时间和垂直基准。
+- `water_crossings`：每个涉水设施的当前水深、预测水深、流速、有效承载力、净宽、净高、桥载、坡度和拒绝原因。
+- `dynamic_water`：沿路径的动态水深、流速、承载力和涨水速度采样。
+
+ford 使用水深、涉水长度、流速、河床承载力、软化和进出口坡度；桥涵使用净宽、净高和结构承载，不套用 ford 的河床条件。`summary` 同时返回 `blocked_by_length`、`blocked_by_height` 和 `blocked_by_bridge_load` 等计数。
+
+当前纯越野栅格的连续涉水长度尚未作为 A* 资源状态累计，因此 `maximum_ford_length` 主要由 ford、低水位道路和涵洞矢量精确执行；连续河网仍需后续增加连通水域组件或资源约束 A*。
 
 ### 3.2 响应
 
@@ -186,15 +372,32 @@ h = octile × grid_interval / (基准速度 / 3.6)
 | `summary.ascend` | number | 累计爬升（米） |
 | `summary.descend` | number | 累计下降（米） |
 | `summary.barrier_count` | number | 障碍网格数量（坡度超限 + 禁行地表，合并前） |
-| `summary.blocked_cells` | number | 因禁行地表被排除的网格数量 |
-| `summary.blocked_surfaces` | object | 禁行网格按地表类别统计，如 `{"水体": 20, "湿地": 3}` |
+| `summary.blocked_cells` | number | 因坡度、地表或军车限制被排除的网格数量 |
+| `summary.blocked_surfaces` | object | 禁行网格按原因统计，如 `{"水深超限": 20, "湿地": 3}` |
+| `summary.ford_depth_limit` | number | 本次请求使用的车辆最大涉水深度（米） |
+| `summary.max_water_depth` | number \| null | 路径沿线采样到的最大水深（米） |
+| `summary.water_distance` | number | 连续有水深数据的路径里程（米） |
+| `summary.water_crossings` | number | 路径经过的连续水域数量 |
+| `summary.exceeds_ford_depth` | boolean | 最大水深是否超过车辆涉水限值 |
+| `summary.blocked_road_cells` | number | 混合路由中因军车限制关闭的道路网格数量 |
+| `summary.mode_switches` | number | 混合路由公路/越野切换次数 |
+| `summary.offroad_ratio` | number | 越野里程占总里程百分比 |
+| `constraints` | object | 本次实际生效的军车与任务限制 |
+| `warnings` | string[] | 横坡、地面承载力等数据不完整时的提示 |
+| `constraint_violations` | string[] | 最大越野比例或切换次数未满足时的说明 |
 | `message` | string | 仅在无可行路径时返回，说明可调整的方向 |
 | `elevation.distance` | number | 剖面总长度（米） |
 | `elevation.min` / `elevation.max` | number | 沿线最低 / 最高高程（米） |
-| `elevation.samples` | object[] | 剖面采样点：`distance`（米）、`ele`（米）、`lon`、`lat` |
+| `elevation.samples` | object[] | 剖面采样点：`distance`（米）、`ele`（米）、`lon`、`lat`；有水深时附带 `water_depth` |
+| `water_depth.source` | string | 水深数据来源 |
+| `water_depth.vertical_datum` | string | 水深垂直基准 |
+| `water_depth.max_depth` / `min_depth` | number \| null | 采样到的最大 / 最小水深（米） |
+| `water_depth.max_depth_point` | object | 最大水深点：`distance`、`water_depth`、`lon`、`lat` |
+| `water_depth.crossings` | object[] | 连续水域：起止距离、涉水里程、最大水深与 `points` |
+| `water_depth.samples` | object[] | 水深采样点：`sample_index`、`distance`、`water_depth`、`lon`、`lat` |
 | `barriers` | GeoJSON Polygon / MultiPolygon | 不可通行区域（坡度超限或地表禁行），相邻网格已合并为面 |
 
-当高程数据不可用时，响应中不会包含 `elevation` 与 `summary` 中的坡度/爬升字段。
+当高程数据不可用时，响应中不会包含 `elevation` 与 `summary` 中的坡度/爬升字段。未配置水深栅格时不会返回 `water_depth`；配置了但路径不经过水深覆盖区时，`water_depth.available` 为 `false`。
 
 ### 3.3 响应示例
 
@@ -231,7 +434,12 @@ h = octile × grid_interval / (基准速度 / 3.6)
     "descend": 168.0,
     "barrier_count": 26,
     "blocked_cells": 23,
-    "blocked_surfaces": { "水体": 20, "湿地": 3 }
+    "blocked_surfaces": { "水体": 20, "湿地": 3 },
+    "ford_depth_limit": 0.5,
+    "max_water_depth": 3.8,
+    "water_distance": 245.0,
+    "water_crossings": 1,
+    "exceeds_ford_depth": true
   },
   "elevation": {
     "distance": 6057.0,
@@ -244,6 +452,35 @@ h = octile × grid_interval / (基准速度 / 3.6)
     "samples": [
       { "distance": 0.0, "ele": 6.0, "lon": 121.517089, "lat": 25.047764 },
       { "distance": 476.9, "ele": 12.0, "lon": 121.521465, "lat": 25.046129 }
+    ]
+  },
+  "water_depth": {
+    "available": true,
+    "source": "GEBCO 2026 Grid",
+    "vertical_datum": "Mean sea level",
+    "resolution_m": 423.4,
+    "distance": 6057.0,
+    "water_distance": 245.0,
+    "crossings_count": 1,
+    "max_depth": 3.8,
+    "min_depth": 0.6,
+    "max_depth_point": {
+      "sample_index": 84,
+      "distance": 4021.5,
+      "water_depth": 3.8,
+      "lon": 121.548123,
+      "lat": 25.034122
+    },
+    "crossings": [
+      {
+        "start_distance": 3880.0,
+        "end_distance": 4125.0,
+        "distance": 245.0,
+        "max_depth": 3.8
+      }
+    ],
+    "samples": [
+      { "sample_index": 83, "distance": 3880.0, "water_depth": 0.6, "lon": 121.5462, "lat": 25.0351 }
     ]
   },
   "barriers": {
@@ -266,6 +503,7 @@ h = octile × grid_interval / (基准速度 / 3.6)
 | 网格间距越界 | `grid_interval 需在 10~1000 米之间` |
 | 坡度阈值越界 | `max_slope 需在 1~60 度之间` |
 | 交通工具不支持 | `不支持的 vehicle：{value}，可选值：...` |
+| 涉水深度越界 | `maximum_ford_depth 需在 0~10 米之间` |
 | 网格数量超限 | `网格数量 {n} 超过上限 500000，请增大 grid_interval 或缩短起终点距离` |
 | 采样阶段超时 | `越野路径计算超时（超过 60000 毫秒），请增大网格间距或缩短起终点距离` |
 | 搜索阶段超时 | `越野路径搜索超时（超过 60000 毫秒），请增大网格间距或缩短起终点距离` |
@@ -327,7 +565,9 @@ rows  = ceil((纬度跨度 × 111320 + 2h) / grid_interval)
 | 网格间距 | `300` | 对应请求参数 `grid_interval`，修改后在已有起终点时自动重算 |
 | 最大坡度 | `20` | 对应请求参数 `max_slope`，单位度，修改后自动重算 |
 | 交通工具 | `越野车` | 对应请求参数 `vehicle`，决定基准速度，影响路径选择与预计耗时，修改后自动重算 |
+| 最大涉水 | `0.5` | 对应请求参数 `maximum_ford_depth`，切换车型时带出默认值，修改后自动重算 |
 | 障碍显示 | 勾选 | 仅切换障碍面可见性，不触发重算 |
+| 水深显示 | 勾选 | 仅切换各连续水域最深点的地图标注，不触发重算 |
 | 地形起伏 | `2x` | 三维地形垂直夸张系数，范围 `1 ~ 5x`，1x 为真实比例 |
 | 取消 | — | 中止当前计算（AbortController），计算过程中显示已等待秒数 |
 
@@ -372,6 +612,8 @@ rows  = ceil((纬度跨度 × 111320 + 2h) / grid_interval)
 
 - 仅支持起点与终点两个坐标，不支持途经点、多点路径。
 - 通行判定为坡度 + WorldCover 地表覆盖；未配置 WorldCover 数据时只依据坡度，不区分水体、建筑等。
+- 水深参与 A* 硬判定：超过最大涉水深度关闭网格，未超限则按涉水速度折减。
+- GEBCO 水深适合近海态势判读，不能替代实测河道断面、潮汐、降雨或工程水深资料。
 - 障碍区域表示“坡度超限或地表禁行网格”，不是“绝对不可通行”的权威结论。
 - 结果不含转向指令、路段属性、时间依赖等 Directions 端点具备的信息。
 - 地表覆盖按网格中心点采样，网格边界处可能与真实地物存在偏差；`grid_interval` 越小偏差越小。
@@ -411,7 +653,35 @@ ors:
 - 栅格在服务启动时一次性读入内存，越野路径按网格中心点查询，不访问外网。
 - 元数据中的 `bbox` 必须与图片裁剪范围一致，否则禁行与折减位置会整体偏移。
 
-### 7.3 内部保护参数
+### 7.3 水深数据
+
+水深栅格为 16 位灰度 PNG，像元值通过 `depth = raw * depth_scale + depth_offset` 换算为米，`0` 表示无水深数据。
+
+```yaml
+ors:
+  offroad:
+    water_depth_image: ./bathymetry/gebco-taiwan.png
+    water_depth_meta: ./bathymetry/gebco-taiwan.json
+```
+
+元数据示例：
+
+```json
+{
+  "bbox": [118.15, 21.8, 122.1, 26.4],
+  "depth_scale": 0.1,
+  "depth_offset": 0,
+  "nodata_value": 0,
+  "resolution_m": 423.4,
+  "source": "GEBCO 2026 Grid",
+  "vertical_datum": "Mean sea level",
+  "note": "GEBCO is a 15 arc-second offshore bathymetry grid."
+}
+```
+
+仓库内附 `scripts/build_water_depth_raster.py`，可将 GEBCO ESRI ASCII 子集转换为该格式。高精度内河数据可按相同元数据格式直接替换。
+
+### 7.4 内部保护参数
 
 `OffRoader` 还支持两个未在 REST 层暴露的 hint，仅供内部调用或后续扩展使用：
 
@@ -420,13 +690,23 @@ ors:
 | `max_cells` | `500000` | 单次请求允许的最大网格数量 |
 | `timeout_ms` | `60000` | 单次请求的计算超时时间 |
 
-### 7.4 启动示例
+### 7.5 启动示例
 
 ```bash
 java -jar gr-api/target/ors.jar \
   --logging.file.name=./logs/ors-app.log \
   --ors.engine.graphs_data_access=RAM_STORE
 ```
+
+### 7.6 军车测试数据地图
+
+测试数据目录默认为 `./data/military-offroad`，可通过 `ors.offroad.military_test_data_path` 修改。服务提供只读接口：
+
+- `GET /offroad/test-dataset/manifest`
+- `GET /offroad/test-dataset/preview/layer_catalog.json`
+- `GET /offroad/test-dataset/**`
+
+测试页 `gr-cesium-test.html` 的「军车测试层」标签页会加载这些接口，展示 SRTM、WorldCover、GEBCO、OSM、合成栅格、道路、禁行区和检查点。
 
 ## 8. 相关代码
 
@@ -436,6 +716,7 @@ java -jar gr-api/target/ors.jar \
 | `gr-engine/src/main/java/com/graphhopper/offroad/OffRoader.java` | 走廊构造、网格生成、A*、路径平滑、障碍合并 |
 | `gr-engine/src/main/java/com/graphhopper/offroad/OffRoadGrid.java` | 网格数据模型（坡度、坡度衰减、地表类型与折减系数） |
 | `gr-engine/src/main/java/com/graphhopper/offroad/WorldCoverProvider.java` | ESA WorldCover 栅格读取：禁行类别与地表速度折减 |
+| `gr-engine/src/main/java/com/graphhopper/offroad/RasterWaterDepthProvider.java` | 离线水深栅格读取与米制换算 |
 | `gr-engine/src/main/java/com/graphhopper/offroad/util/GeoUtils.java` | 距离计算与网格坡度计算 |
 | `gr-engine/src/main/java/com/graphhopper/offroad/util/GeoBounds.java` | 边界归一化与按距离扩展 |
 | `gr-engine/src/main/java/com/graphhopper/OffRoadResponse.java` | 响应载体 |

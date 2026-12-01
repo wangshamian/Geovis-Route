@@ -26,6 +26,8 @@ import org.locationtech.jts.geom.Coordinate;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Logger;
 
 public class GraphProcessContext {
@@ -33,6 +35,7 @@ public class GraphProcessContext {
     private List<GraphStorageBuilder> storageBuilders;
     private GraphStorageBuilder[] arrStorageBuilders;
     private int trafficArrStorageBuilderLocation = -1;
+    private final Set<String> disabledStorageBuilders = ConcurrentHashMap.newKeySet();
 
     private final double maximumSpeedLowerBound;
 
@@ -55,6 +58,11 @@ public class GraphProcessContext {
         maximumSpeedLowerBound = profile.getBuild().getMaximumSpeedLowerBound() == null ? 80 : profile.getBuild().getMaximumSpeedLowerBound();
     }
 
+    GraphProcessContext(List<GraphStorageBuilder> storageBuilders) {
+        this.storageBuilders = storageBuilders;
+        this.maximumSpeedLowerBound = 80;
+    }
+
     public void initArrays() {
         if (storageBuilders != null && !storageBuilders.isEmpty()) {
             arrStorageBuilders = new GraphStorageBuilder[storageBuilders.size()];
@@ -66,7 +74,7 @@ public class GraphProcessContext {
         try {
             if (arrStorageBuilders != null) {
                 for (GraphStorageBuilder builder : arrStorageBuilders) {
-                    builder.processWay(way);
+                    processWaySafely(builder, way);
                 }
             }
         } catch (Exception ex) {
@@ -90,10 +98,11 @@ public class GraphProcessContext {
                         if (trafficArrStorageBuilderLocation == -1 && arrStorageBuilders[i].getName().equals(HereTrafficGraphStorageBuilder.BUILDER_NAME)) {
                             trafficArrStorageBuilderLocation = i;
                         }
-                        arrStorageBuilders[i].processWay(way, coords, nodeTags);
+                        processWaySafely(arrStorageBuilders[i], way, coords, nodeTags, allCoordinates);
                     }
                     if (trafficArrStorageBuilderLocation >= 0) {
-                        arrStorageBuilders[trafficArrStorageBuilderLocation].processWay(way, allCoordinates, nodeTags);
+                        processWaySafely(arrStorageBuilders[trafficArrStorageBuilderLocation],
+                                way, allCoordinates, nodeTags, allCoordinates);
                     }
                 }
             }
@@ -105,7 +114,7 @@ public class GraphProcessContext {
     public void processEdge(ReaderWay way, EdgeIteratorState edge) {
         if (arrStorageBuilders != null) {
             for (GraphStorageBuilder builder : arrStorageBuilders) {
-                builder.processEdge(way, edge);
+                processEdgeSafely(builder, way, edge, null);
             }
         }
     }
@@ -113,7 +122,7 @@ public class GraphProcessContext {
     public void processEdge(ReaderWay way, EdgeIteratorState edge, Coordinate[] coords) {
         if (arrStorageBuilders != null) {
             for (GraphStorageBuilder builder : arrStorageBuilders) {
-                builder.processEdge(way, edge, coords);
+                processEdgeSafely(builder, way, edge, coords);
             }
         }
     }
@@ -121,9 +130,76 @@ public class GraphProcessContext {
     public void finish() {
         if (arrStorageBuilders != null) {
             for (GraphStorageBuilder builder : arrStorageBuilders) {
-                builder.finish();
+                if (disabledStorageBuilders.contains(builderKey(builder))) {
+                    continue;
+                }
+                try {
+                    builder.finish();
+                } catch (RuntimeException ex) {
+                    disableStorageBuilder(builder, "finish", ex);
+                }
             }
         }
+    }
+
+    private void processWaySafely(GraphStorageBuilder builder, ReaderWay way) {
+        if (disabledStorageBuilders.contains(builderKey(builder))) {
+            return;
+        }
+        try {
+            builder.processWay(way);
+        } catch (RuntimeException ex) {
+            disableStorageBuilder(builder, "processWay", ex);
+        }
+    }
+
+    private void processWaySafely(GraphStorageBuilder builder, ReaderWay way,
+                                  Coordinate[] coords, Map<Integer, Map<String, String>> nodeTags,
+                                  Coordinate[] allCoordinates) {
+        if (disabledStorageBuilders.contains(builderKey(builder))) {
+            return;
+        }
+        try {
+            builder.processWay(way, coords, nodeTags);
+        } catch (RuntimeException ex) {
+            disableStorageBuilder(builder, "processWay", ex);
+        }
+    }
+
+    private void processEdgeSafely(GraphStorageBuilder builder, ReaderWay way,
+                                   EdgeIteratorState edge, Coordinate[] coords) {
+        if (disabledStorageBuilders.contains(builderKey(builder))) {
+            return;
+        }
+        try {
+            if (coords == null) {
+                builder.processEdge(way, edge);
+            } else {
+                builder.processEdge(way, edge, coords);
+            }
+        } catch (RuntimeException ex) {
+            disableStorageBuilder(builder, "processEdge", ex);
+        }
+    }
+
+    private void disableStorageBuilder(GraphStorageBuilder builder, String phase, RuntimeException ex) {
+        String key = builderKey(builder);
+        if (disabledStorageBuilders.add(key)) {
+            LOGGER.warning("图扩展 " + key + " 在 " + phase
+                    + " 阶段不可用，已跳过该扩展，不影响基础路网建图: " + ex.getMessage());
+        }
+    }
+
+    private String builderKey(GraphStorageBuilder builder) {
+        try {
+            String name = builder.getName();
+            if (name != null && !name.isBlank()) {
+                return name;
+            }
+        } catch (RuntimeException ignored) {
+            // Fall back to the builder class name below.
+        }
+        return builder.getClass().getSimpleName();
     }
 
     public List<GraphStorageBuilder> getStorageBuilders() {

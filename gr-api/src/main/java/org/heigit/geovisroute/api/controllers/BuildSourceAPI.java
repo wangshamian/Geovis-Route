@@ -5,7 +5,9 @@ import org.heigit.geovisroute.api.buildsource.BuildSourceService;
 import org.heigit.geovisroute.api.buildsource.BuildSourceStatus;
 import org.heigit.geovisroute.api.buildsource.BuildSourceValidation;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -53,6 +55,12 @@ public class BuildSourceAPI {
         return ResponseEntity.ok(validation);
     }
 
+    @PostMapping(value = "/preview", consumes = "application/json",
+            produces = "application/json;charset=UTF-8")
+    public ResponseEntity<?> preview(@RequestBody BuildSourcePlan plan) {
+        return ResponseEntity.ok(buildSourceService.preview(plan));
+    }
+
     @PostMapping(value = "/build", produces = "application/json;charset=UTF-8")
     public ResponseEntity<?> build() {
         try {
@@ -65,6 +73,19 @@ public class BuildSourceAPI {
         } catch (IllegalStateException e) {
             return error(409, e.getMessage());
         }
+    }
+
+    @GetMapping(value = "/managed", produces = "application/json;charset=UTF-8")
+    public ResponseEntity<?> getManagedSources() {
+        return ResponseEntity.ok(Map.of("sources", buildSourceService.getManagedSources()));
+    }
+
+    @DeleteMapping(value = "/managed/{id}", produces = "application/json;charset=UTF-8")
+    public ResponseEntity<?> deleteManagedSource(@PathVariable String id) {
+        if (!buildSourceService.deleteManagedSource(id)) {
+            return error(404, "数据源管理记录不存在");
+        }
+        return ResponseEntity.ok(Map.of("sources", buildSourceService.getManagedSources()));
     }
 
     @PostMapping(value = "/upload", consumes = "multipart/form-data",
@@ -88,6 +109,7 @@ public class BuildSourceAPI {
         body.put("profiles", buildSourceService.getAvailableProfiles());
         body.put("validation", buildSourceService.validate(plan));
         body.put("status", plan.getStatus());
+        body.put("managedSources", buildSourceService.getManagedSources());
         return body;
     }
 
