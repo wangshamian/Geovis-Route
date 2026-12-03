@@ -19,6 +19,20 @@ public class BuildDataSourceProperties {
     private String nodesFile;
     @JsonProperty("turn_restrictions_file")
     private String turnRestrictionsFile;
+    private String delimiter = ",";
+    private String charset = "UTF-8";
+    @JsonProperty("from_node_column")
+    private String fromNodeColumn;
+    @JsonProperty("to_node_column")
+    private String toNodeColumn;
+    @JsonProperty("geometry_column")
+    private String geometryColumn;
+    @JsonProperty("node_id_column")
+    private String nodeIdColumn;
+    @JsonProperty("longitude_column")
+    private String longitudeColumn;
+    @JsonProperty("latitude_column")
+    private String latitudeColumn;
     private String mode = "add";
     private boolean enabled = true;
     @JsonProperty("snap_radius")

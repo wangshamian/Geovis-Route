@@ -73,6 +73,9 @@ public class GRInitContextListener implements ServletContextListener {
                         graphService.addGraphManagerInstance(orsGraphManager);
                     }
                 }
+                if (RoutingProfileManagerStatus.isReady()) {
+                    buildSourceService.completeStartupBuildIfNeeded();
+                }
                 if (Boolean.TRUE.equals(engineProperties.getPreparationMode())) {
                     LOGGER.info("当前为 preparation 模式，所有已启用的图均已构建完成，任务结束。");
                     System.exit(RoutingProfileManagerStatus.hasFailed() ? 1 : 0);

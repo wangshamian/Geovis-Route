@@ -2,7 +2,9 @@ package org.heigit.geovisroute.routing.roadnetwork;
 
 import com.graphhopper.util.DistanceCalcEarth;
 import org.heigit.geovisroute.config.profile.CustomRoadNetworkProperties;
-import org.heigit.geovisroute.routing.graphhopper.extensions.ExternalRoadSourceReader;
+import org.heigit.geovisroute.routing.graphhopper.extensions.RoadSourceData;
+import org.heigit.geovisroute.routing.graphhopper.extensions.RoadSourceStats;
+import org.heigit.geovisroute.routing.graphhopper.extensions.UnifiedRoadSourceReader;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -78,51 +80,16 @@ public class RoadNetworkValidator {
                     "该来源与其他来源内容完全相同，请确认是否重复导入");
         }
 
-        if (isGeoJson(file)) {
-            validateGeoJsonSource(file, sourceId, report, source);
-        } else {
-            validateExternalSource(file, sourceId, report, source);
-        }
+        validateUnifiedSource(file, sourceId, report, source);
     }
 
-    private boolean isGeoJson(Path file) {
-        String name = file.getFileName().toString().toLowerCase(Locale.ROOT);
-        return name.endsWith(".geojson") || name.endsWith(".json");
-    }
-
-    private void validateGeoJsonSource(Path file, String sourceId, RoadNetworkValidationReport report,
+    private void validateUnifiedSource(Path file, String sourceId,
+                                       RoadNetworkValidationReport report,
                                        RoadNetworkVersion.Source source) {
         try {
-            JSONObject root = new JSONObject(Files.readString(file));
-            SourceStats stats = new SourceStats();
-            readRoot(root, sourceId, report, stats);
-
-            source.setFeatureCount(stats.featureCount);
-            source.setSegmentCount(stats.segmentCount);
-            source.setLengthMeters(stats.lengthMeters);
-            report.setFeatureCount(report.getFeatureCount() + stats.featureCount);
-            report.setSegmentCount(report.getSegmentCount() + stats.segmentCount);
-            report.setTotalLengthMeters(report.getTotalLengthMeters() + stats.lengthMeters);
-
-            if (stats.segmentCount == 0) {
-                report.addIssue("ERROR", "NO_LINE_GEOMETRY", sourceId,
-                        "来源中没有可导入的 LineString 或 MultiLineString");
-            }
-        } catch (JSONException e) {
-            report.addIssue("ERROR", "INVALID_GEOJSON", sourceId,
-                    "GeoJSON 解析失败: " + e.getMessage());
-        } catch (IOException e) {
-            report.addIssue("ERROR", "SOURCE_READ_FAILED", sourceId,
-                    "读取 GeoJSON 失败: " + e.getMessage());
-        }
-    }
-
-    private void validateExternalSource(Path file, String sourceId, RoadNetworkValidationReport report,
-                                        RoadNetworkVersion.Source source) {
-        try {
             CustomRoadNetworkProperties config = readerConfig(file, source);
-            ExternalRoadSourceReader.RoadSourceStats stats =
-                    new ExternalRoadSourceReader().inspect(file, config);
+            RoadSourceData data = new UnifiedRoadSourceReader().read(config);
+            RoadSourceStats stats = data.stats();
             source.setFeatureCount(stats.featureCount());
             source.setSegmentCount(stats.segmentCount());
             source.setLengthMeters(stats.lengthMeters());

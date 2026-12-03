@@ -62,7 +62,7 @@ class CustomRoadNetworkImporterTest {
             config.setNodesFile("nodes.csv");
             config.setSnapRadius(0d);
 
-            var features = new ExternalRoadSourceReader().read(edges, config);
+            var features = new CsvRoadSourceAdapter().read(edges, config).features();
             var topology = new RoadTopologyNormalizer().normalize(features, 1d, 1d, true);
             assertThat(topology.nodes()).hasSize(3);
             assertThat(topology.edges()).hasSize(2);
@@ -91,6 +91,78 @@ class CustomRoadNetworkImporterTest {
                     any(ReaderWay.class), any(), any());
         } finally {
             graph.close();
+        }
+    }
+
+    @Test
+    void shouldImportOsmInAddMode(@TempDir Path tempDir) throws Exception {
+        Path osm = tempDir.resolve("add.osm");
+        Files.writeString(osm, """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <osm version="0.6">
+                  <node id="1" lat="23.10" lon="120.10"/>
+                  <node id="2" lat="23.20" lon="120.20"/>
+                  <way id="10">
+                    <nd ref="1"/>
+                    <nd ref="2"/>
+                    <tag k="highway" v="primary"/>
+                  </way>
+                </osm>
+                """);
+
+        TestGraph testGraph = graph();
+        try {
+            CustomRoadNetworkProperties config = config(osm);
+            RoadSourceImportResult result =
+                    new CustomRoadNetworkImporter(testGraph.graph(), testGraph.encodingManager(),
+                            testGraph.osmParsers()).importSource(config);
+
+            assertThat(result.format()).isEqualTo("osm");
+            assertThat(result.nodesAdded()).isEqualTo(2);
+            assertThat(result.edgesAdded()).isEqualTo(1);
+            assertThat(testGraph.graph().getEdges()).isEqualTo(1);
+        } finally {
+            testGraph.graph().close();
+        }
+    }
+
+    @Test
+    void shouldPreviewOsmOverlay(@TempDir Path tempDir) throws Exception {
+        Path osm = tempDir.resolve("overlay.osm");
+        Files.writeString(osm, """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <osm version="0.6">
+                  <node id="1" lat="23.10" lon="120.10"/>
+                  <node id="2" lat="23.20" lon="120.20"/>
+                  <way id="10">
+                    <nd ref="1"/>
+                    <nd ref="2"/>
+                    <tag k="highway" v="primary"/>
+                    <tag k="maxheight" v="3.5"/>
+                  </way>
+                </osm>
+                """);
+
+        TestGraph testGraph = graph();
+        int from = 0;
+        int to = 1;
+        testGraph.graph().getNodeAccess().setNode(from, 23.10, 120.10);
+        testGraph.graph().getNodeAccess().setNode(to, 23.20, 120.20);
+        testGraph.graph().edge(from, to).setDistance(1000);
+        try {
+            CustomRoadNetworkProperties config = config(osm);
+            config.setMode("overlay");
+            config.setMatchTolerance(5d);
+
+            CustomRoadNetworkImporter.OverlayPreview preview =
+                    new CustomRoadNetworkImporter(testGraph.graph(), testGraph.encodingManager(),
+                            testGraph.osmParsers()).previewOverlay(config);
+
+            assertThat(preview.getMatchedFeatures()).isEqualTo(1);
+            assertThat(preview.getMatchedEdges()).isEqualTo(1);
+            assertThat(preview.getUnmatchedFeatures()).isZero();
+        } finally {
+            testGraph.graph().close();
         }
     }
 
@@ -286,7 +358,7 @@ class CustomRoadNetworkImporterTest {
         testGraph.graph().edge(from, to)
                 .setDistance(1000)
                 .setKeyValues(Map.of(
-                        ExternalRoadSourceReader.ROAD_ID_TAG,
+                        RoadSourceFeatureSupport.ROAD_ID_TAG,
                         new KVStorage.KValue("ROAD-A")));
         try {
             CustomRoadNetworkProperties config = config(file);

@@ -359,36 +359,16 @@ public class GRGraphHopper extends GraphHopperGtfs {
         String format = resolveSourceFormat(config);
         LOGGER.info("正在导入建图来源: '{}', format={}, profile={}, mode={}, source={}",
                 config.getFile(), format, profileProperties.getProfileName(), config.getMode(), sourceType);
-        if ("osm".equals(format)) {
-            importAdditionalOSM(file.toFile());
-        } else {
-            importer.importRoads(config);
-        }
+        RoadSourceImportResult result = importer.importSource(config);
+        LOGGER.info("统一路网来源导入完成: {} ({}, {}), features={}, nodesAdded={}, edgesAdded={}, "
+                        + "matchedFeatures={}, matchedEdges={}",
+                result.sourceId(), result.format(), result.mode(), result.featureCount(),
+                result.nodesAdded(), result.edgesAdded(), result.matchedFeatures(), result.matchedEdges());
         return true;
     }
 
     private String resolveSourceFormat(CustomRoadNetworkProperties config) {
-        if (config.getFormat() != null && !config.getFormat().isBlank()) {
-            return config.getFormat().trim().toLowerCase(Locale.ROOT);
-        }
-        String name = Path.of(config.getFile()).getFileName().toString().toLowerCase(Locale.ROOT);
-        if (name.endsWith(".pbf") || name.endsWith(".osm")
-                || name.endsWith(".osm.gz") || name.endsWith(".osm.zip")) {
-            return "osm";
-        }
-        if (name.endsWith(".shp")) {
-            return "shapefile";
-        }
-        if (name.endsWith(".geojson") || name.endsWith(".json")) {
-            return "geojson";
-        }
-        if (name.endsWith(".gpkg")) {
-            return "geopackage";
-        }
-        if (name.endsWith(".csv")) {
-            return "csv";
-        }
-        return "";
+        return RoadSourceFormat.resolve(Path.of(config.getFile()), config.getFormat());
     }
 
     /**

@@ -28,8 +28,11 @@ class BuildSourceAPITest {
 
     @Test
     void shouldManageBuildSourcePlan(@TempDir Path tempDir) throws Exception {
-        Path geopackage = tempDir.resolve("roads.gpkg");
-        Files.write(geopackage, new byte[]{1, 2, 3});
+        Path geoJson = tempDir.resolve("roads.geojson");
+        Files.writeString(geoJson, """
+                {"type":"Feature","properties":{"maxheight":"3.5"},
+                 "geometry":{"type":"LineString","coordinates":[[120.1,23.1],[120.2,23.2]]}}
+                """);
 
         EngineProperties engineProperties = new EngineProperties();
         engineProperties.getProfileDefault().setEnabled(false);
@@ -64,10 +67,9 @@ class BuildSourceAPITest {
                   "sources": [
                     {
                       "id": "gpkg",
-                      "name": "roads.gpkg",
-                      "format": "geopackage",
+                      "name": "roads.geojson",
+                      "format": "geojson",
                       "file": "%s",
-                      "layer": "roads",
                       "enabled": true,
                       "mode": "overlay",
                       "match_strategy": "stable_id_then_geometry",
@@ -80,7 +82,7 @@ class BuildSourceAPITest {
                     }
                   ]
                 }
-                """.formatted(geopackage.toString().replace("\\", "\\\\"));
+                """.formatted(geoJson.toString().replace("\\", "\\\\"));
 
         MvcResult saved = mockMvc.perform(put("/build-sources")
                         .contentType(MediaType.APPLICATION_JSON)

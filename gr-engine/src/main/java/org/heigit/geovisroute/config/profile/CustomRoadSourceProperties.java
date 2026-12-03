@@ -10,8 +10,8 @@ import java.util.Map;
 /**
  * 建图阶段使用的一个路网输入源。
  * <p>
- * 支持 OSM、GeoPackage、Shapefile、GeoJSON 和 CSV。OSM 使用 GraphHopper 原生解析器导入，
- * 其他来源可以独立指定 add 或 overlay。
+ * 支持 OSM、GeoPackage、Shapefile、GeoJSON 和 CSV。所有格式都会先转换为统一的
+ * 路网来源对象，并统一支持 add 与 overlay。
  */
 @Getter
 @Setter

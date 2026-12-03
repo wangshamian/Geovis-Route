@@ -250,7 +250,7 @@
   }
   .panel-tabs {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: 1fr;
     padding: 10px 12px 0;
     border-bottom: 1px solid var(--line);
   }
@@ -1348,22 +1348,14 @@
   <main class="workspace">
     <section class="control-panel">
       <div class="panel-tabs" role="tablist" aria-label="路网管理功能">
-        <button class="panel-tab active" data-pane="create" role="tab" aria-selected="true">
-          <i data-lucide="file-plus-2"></i>
-          创建版本
-        </button>
-        <button class="panel-tab" data-pane="versions" role="tab" aria-selected="false">
-          <i data-lucide="history"></i>
-          版本历史
-        </button>
-        <button class="panel-tab" data-pane="build" role="tab" aria-selected="false">
+        <button class="panel-tab active" data-pane="build" role="tab" aria-selected="true">
           <i data-lucide="database"></i>
           建图数据源
         </button>
       </div>
 
       <div class="panel-content">
-        <div id="pane-create" class="pane">
+        <div id="pane-create" class="pane" hidden>
           <div class="form-section">
             <div class="section-head">
               <div>
@@ -1415,7 +1407,7 @@
           </div>
         </div>
 
-        <div id="pane-build" class="pane build-pane" hidden>
+        <div id="pane-build" class="pane build-pane">
           <div class="form-section">
             <div class="section-head">
               <div>
@@ -1974,6 +1966,14 @@ function newBuildSource(format = 'geopackage') {
     layer: '',
     nodes_file: '',
     turn_restrictions_file: '',
+    delimiter: ',',
+    charset: 'UTF-8',
+    from_node_column: '',
+    to_node_column: '',
+    geometry_column: '',
+    node_id_column: '',
+    longitude_column: '',
+    latitude_column: '',
     mode: 'add',
     enabled: true,
     snap_radius: 25,
@@ -2014,10 +2014,13 @@ function buildSourceKey(source) {
 
 function normalizeBuildSource(source) {
   const base = newBuildSource(source?.format || 'geopackage');
+  const format = source?.format || base.format;
   return {
     ...base,
     ...source,
     id: source?.id || source?.key || base.id,
+    format,
+    mode: source?.mode || base.mode,
     enabled: source?.enabled !== false,
     overlay_tags: normalizeOverlayTags(source?.overlay_tags ?? base.overlay_tags),
     match_strategy: source?.match_strategy || base.match_strategy,
@@ -2052,7 +2055,6 @@ function renderBuildSources() {
   }
   els.buildSources.innerHTML = state.buildSources.map((source, index) => {
     const key = buildSourceKey(source);
-    const isOsm = source.format === 'osm';
     const isCsv = source.format === 'csv';
     const usesLayer = source.format === 'shapefile' || source.format === 'geopackage';
     const sourceFileName = source.file ? source.file.split(/[\\/]/).pop() : '';
@@ -2114,8 +2116,8 @@ function renderBuildSources() {
               </div>
             </div>
           ` : ''}
-          ${isCsv ? `
-            <div class="build-source-grid">
+          <div class="build-source-grid ${isCsv ? '' : 'one-column'}">
+            ${isCsv ? `
               <label class="build-drop compact ${nodesFileName ? 'has-file' : ''}" data-build-drop
                      data-build-drop-key="${key}" data-build-drop-role="nodes">
                 <input type="file" data-build-upload="${key}" data-build-upload-role="nodes" hidden />
@@ -2125,144 +2127,193 @@ function renderBuildSources() {
                   <span>${nodesFileName ? escapeHtml(source.nodes_file) : 'node_id、lon、lat'}</span>
                 </span>
               </label>
-              <label class="build-drop compact ${restrictionsFileName ? 'has-file' : ''}" data-build-drop
-                     data-build-drop-key="${key}" data-build-drop-role="turn_restrictions">
-                <input type="file" data-build-upload="${key}" data-build-upload-role="turn_restrictions" hidden />
-                <span class="build-drop-icon">${icon(restrictionsFileName ? 'file-check-2' : 'upload')}</span>
-                <span class="build-drop-copy">
-                  <strong>${restrictionsFileName ? escapeHtml(restrictionsFileName) : '拖拽转向限制 CSV'}</strong>
-                  <span>${restrictionsFileName ? escapeHtml(source.turn_restrictions_file) : '可选 from、via、to、restriction'}</span>
-                </span>
-              </label>
-            </div>
-          ` : ''}
-          ${!isOsm ? `
-            <div class="build-source-grid">
-              <div class="source-field">
-                <label>导入方式</label>
-                <div class="segmented">
-                  <button type="button" data-build-mode="${key}" data-mode="add"
-                          class="${source.mode !== 'overlay' ? 'active' : ''}">新增道路</button>
-                  <button type="button" data-build-mode="${key}" data-mode="overlay"
-                          class="${source.mode === 'overlay' ? 'active' : ''}">更新属性</button>
-                </div>
-              </div>
-              <div class="source-field">
-                <label>${source.mode === 'overlay' ? '匹配容差（米）' : '已有节点吸附（米）'}</label>
-                <input type="number" min="0" step="0.5"
-                       data-build-field="${source.mode === 'overlay' ? 'match_tolerance' : 'snap_radius'}"
-                       data-build-key="${key}"
-                       value="${escapeHtml(source.mode === 'overlay' ? source.match_tolerance : source.snap_radius)}" />
-              </div>
-            </div>
-            ${source.mode === 'overlay' ? `
-              <div class="build-source-grid">
-                <div class="source-field">
-                  <label>匹配方式</label>
-                  <select data-build-field="match_strategy" data-build-key="${key}">
-                    <option value="stable_id_then_geometry"
-                            ${source.match_strategy !== 'geometry' ? 'selected' : ''}>稳定 ID 优先</option>
-                    <option value="geometry" ${source.match_strategy === 'geometry' ? 'selected' : ''}>仅几何</option>
-                  </select>
-                </div>
-                <div class="source-field">
-                  <label>稳定 ID 列</label>
-                  <input type="text" data-build-field="stable_id_column" data-build-key="${key}"
-                         value="${escapeHtml(source.stable_id_column)}" placeholder="road_id" />
-                </div>
-              </div>
-              <div class="build-source-grid">
-                <div class="source-field">
-                  <label>最低覆盖率（0-1）</label>
-                  <input type="number" min="0" max="1" step="0.05"
-                         data-build-field="min_match_coverage" data-build-key="${key}"
-                         value="${escapeHtml(source.min_match_coverage)}" />
-                </div>
-                <div class="source-field">
-                  <label>缺失值策略</label>
-                  <select data-build-field="missing_value_policy" data-build-key="${key}">
-                    <option value="keep" ${source.missing_value_policy !== 'clear' ? 'selected' : ''}>保留原值</option>
-                    <option value="clear" ${source.missing_value_policy === 'clear' ? 'selected' : ''}>显式清除</option>
-                  </select>
-                </div>
-              </div>
-              <div class="build-source-grid">
-                <div class="source-field">
-                  <label>未匹配策略</label>
-                  <select data-build-field="on_unmatched" data-build-key="${key}">
-                    <option value="warn" ${source.on_unmatched !== 'error' ? 'selected' : ''}>警告并跳过</option>
-                    <option value="error" ${source.on_unmatched === 'error' ? 'selected' : ''}>阻止建图</option>
-                  </select>
-                </div>
-                <div class="source-field">
-                  <label>多匹配策略</label>
-                  <select data-build-field="on_ambiguous" data-build-key="${key}">
-                    <option value="all" ${source.on_ambiguous === 'all' ? 'selected' : ''}>全部覆盖</option>
-                    <option value="best" ${source.on_ambiguous === 'best' ? 'selected' : ''}>最优边</option>
-                    <option value="error" ${source.on_ambiguous === 'error' ? 'selected' : ''}>阻止建图</option>
-                  </select>
-                </div>
-              </div>
-              <div class="source-field">
-                <label>覆盖字段</label>
-                ${renderOverlayTagPicker('build', key, source.overlay_tags)}
-              </div>
             ` : ''}
-            <div class="build-source-grid">
-              <div class="source-field">
-                <label>端点聚类（米）</label>
-                <input type="number" min="0" step="0.1" data-build-field="endpoint_snap_tolerance"
-                       data-build-key="${key}" value="${escapeHtml(source.endpoint_snap_tolerance)}" />
-              </div>
-              <div class="source-field">
-                <label>交叉容差（米）</label>
-                <input type="number" min="0" step="0.1" data-build-field="intersection_tolerance"
-                       data-build-key="${key}" value="${escapeHtml(source.intersection_tolerance)}" />
-              </div>
-            </div>
+            <label class="build-drop compact ${restrictionsFileName ? 'has-file' : ''}" data-build-drop
+                   data-build-drop-key="${key}" data-build-drop-role="turn_restrictions">
+              <input type="file" data-build-upload="${key}" data-build-upload-role="turn_restrictions" hidden />
+              <span class="build-drop-icon">${icon(restrictionsFileName ? 'file-check-2' : 'upload')}</span>
+              <span class="build-drop-copy">
+                <strong>${restrictionsFileName ? escapeHtml(restrictionsFileName) : '拖拽转向限制 CSV（可选）'}</strong>
+                <span>${restrictionsFileName ? escapeHtml(source.turn_restrictions_file) : 'from、via、to、restriction'}</span>
+              </span>
+            </label>
+          </div>
+          ${isCsv ? `
             <details class="advanced-source">
-              <summary>字段与标签映射</summary>
+              <summary>CSV 适配参数</summary>
               <div class="build-source-grid">
                 <div class="source-field">
-                  <label>道路等级列</label>
-                  <input type="text" data-build-field="road_class_column" data-build-key="${key}"
-                         value="${escapeHtml(source.road_class_column)}" placeholder="road_class" />
+                  <label>分隔符</label>
+                  <input type="text" data-build-field="delimiter" data-build-key="${key}"
+                         value="${escapeHtml(source.delimiter)}" placeholder="," />
                 </div>
                 <div class="source-field">
-                  <label>速度列</label>
-                  <input type="text" data-build-field="speed_column" data-build-key="${key}"
-                         value="${escapeHtml(source.speed_column)}" placeholder="speed_kph" />
-                </div>
-                <div class="source-field">
-                  <label>单双向列</label>
-                  <input type="text" data-build-field="direction_column" data-build-key="${key}"
-                         value="${escapeHtml(source.direction_column)}" placeholder="direction" />
-                </div>
-                <div class="source-field">
-                  <label>通行权限列</label>
-                  <input type="text" data-build-field="access_column" data-build-key="${key}"
-                         value="${escapeHtml(source.access_column)}" placeholder="access" />
-                </div>
-                <div class="source-field">
-                  <label>名称列</label>
-                  <input type="text" data-build-field="name_column" data-build-key="${key}"
-                         value="${escapeHtml(source.name_column)}" placeholder="name" />
+                  <label>字符集</label>
+                  <input type="text" data-build-field="charset" data-build-key="${key}"
+                         value="${escapeHtml(source.charset)}" placeholder="UTF-8" />
                 </div>
               </div>
-              <div class="source-field">
-                <label>默认 OSM 标签</label>
-                <input type="text" data-build-map="tags" data-build-key="${key}"
-                       value="${escapeHtml(tagText)}" placeholder="highway=residential,access=yes" />
+              <div class="build-source-grid">
+                <div class="source-field">
+                  <label>起点节点列</label>
+                  <input type="text" data-build-field="from_node_column" data-build-key="${key}"
+                         value="${escapeHtml(source.from_node_column)}" placeholder="from_node_id" />
+                </div>
+                <div class="source-field">
+                  <label>终点节点列</label>
+                  <input type="text" data-build-field="to_node_column" data-build-key="${key}"
+                         value="${escapeHtml(source.to_node_column)}" placeholder="to_node_id" />
+                </div>
               </div>
-              <div class="source-field">
-                <label>属性名映射</label>
-                <input type="text" data-build-map="property_mapping" data-build-key="${key}"
-                       value="${escapeHtml(mappingText)}" placeholder="road_type=highway,bike_access=bicycle" />
+              <div class="build-source-grid">
+                <div class="source-field">
+                  <label>几何列</label>
+                  <input type="text" data-build-field="geometry_column" data-build-key="${key}"
+                         value="${escapeHtml(source.geometry_column)}" placeholder="wkt" />
+                </div>
+                <div class="source-field">
+                  <label>节点 ID 列</label>
+                  <input type="text" data-build-field="node_id_column" data-build-key="${key}"
+                         value="${escapeHtml(source.node_id_column)}" placeholder="node_id" />
+                </div>
+              </div>
+              <div class="build-source-grid">
+                <div class="source-field">
+                  <label>经度列</label>
+                  <input type="text" data-build-field="longitude_column" data-build-key="${key}"
+                         value="${escapeHtml(source.longitude_column)}" placeholder="lon" />
+                </div>
+                <div class="source-field">
+                  <label>纬度列</label>
+                  <input type="text" data-build-field="latitude_column" data-build-key="${key}"
+                         value="${escapeHtml(source.latitude_column)}" placeholder="lat" />
+                </div>
               </div>
             </details>
-          ` : `
-            <div class="source-note">OSM 使用原生解析器导入；可添加多个 OSM，并与外部矢量来源按当前顺序组合成同一张图。</div>
-          `}
+          ` : ''}
+          <div class="build-source-grid">
+            <div class="source-field">
+              <label>导入方式</label>
+              <div class="segmented">
+                <button type="button" data-build-mode="${key}" data-mode="add"
+                        class="${source.mode !== 'overlay' ? 'active' : ''}">新增道路</button>
+                <button type="button" data-build-mode="${key}" data-mode="overlay"
+                        class="${source.mode === 'overlay' ? 'active' : ''}">更新属性</button>
+              </div>
+            </div>
+            <div class="source-field">
+              <label>${source.mode === 'overlay' ? '匹配容差（米）' : '已有节点吸附（米）'}</label>
+              <input type="number" min="0" step="0.5"
+                     data-build-field="${source.mode === 'overlay' ? 'match_tolerance' : 'snap_radius'}"
+                     data-build-key="${key}"
+                     value="${escapeHtml(source.mode === 'overlay' ? source.match_tolerance : source.snap_radius)}" />
+            </div>
+          </div>
+          ${source.mode === 'overlay' ? `
+            <div class="build-source-grid">
+              <div class="source-field">
+                <label>匹配方式</label>
+                <select data-build-field="match_strategy" data-build-key="${key}">
+                  <option value="stable_id_then_geometry"
+                          ${source.match_strategy !== 'geometry' ? 'selected' : ''}>稳定 ID 优先</option>
+                  <option value="geometry" ${source.match_strategy === 'geometry' ? 'selected' : ''}>仅几何</option>
+                </select>
+              </div>
+              <div class="source-field">
+                <label>稳定 ID 列</label>
+                <input type="text" data-build-field="stable_id_column" data-build-key="${key}"
+                       value="${escapeHtml(source.stable_id_column)}" placeholder="road_id" />
+              </div>
+            </div>
+            <div class="build-source-grid">
+              <div class="source-field">
+                <label>最低覆盖率（0-1）</label>
+                <input type="number" min="0" max="1" step="0.05"
+                       data-build-field="min_match_coverage" data-build-key="${key}"
+                       value="${escapeHtml(source.min_match_coverage)}" />
+              </div>
+              <div class="source-field">
+                <label>缺失值策略</label>
+                <select data-build-field="missing_value_policy" data-build-key="${key}">
+                  <option value="keep" ${source.missing_value_policy !== 'clear' ? 'selected' : ''}>保留原值</option>
+                  <option value="clear" ${source.missing_value_policy === 'clear' ? 'selected' : ''}>显式清除</option>
+                </select>
+              </div>
+            </div>
+            <div class="build-source-grid">
+              <div class="source-field">
+                <label>未匹配策略</label>
+                <select data-build-field="on_unmatched" data-build-key="${key}">
+                  <option value="warn" ${source.on_unmatched !== 'error' ? 'selected' : ''}>警告并跳过</option>
+                  <option value="error" ${source.on_unmatched === 'error' ? 'selected' : ''}>阻止建图</option>
+                </select>
+              </div>
+              <div class="source-field">
+                <label>多匹配策略</label>
+                <select data-build-field="on_ambiguous" data-build-key="${key}">
+                  <option value="all" ${source.on_ambiguous === 'all' ? 'selected' : ''}>全部覆盖</option>
+                  <option value="best" ${source.on_ambiguous === 'best' ? 'selected' : ''}>最优边</option>
+                  <option value="error" ${source.on_ambiguous === 'error' ? 'selected' : ''}>阻止建图</option>
+                </select>
+              </div>
+            </div>
+            <div class="source-field">
+              <label>覆盖字段</label>
+              ${renderOverlayTagPicker('build', key, source.overlay_tags)}
+            </div>
+          ` : ''}
+          <div class="build-source-grid">
+            <div class="source-field">
+              <label>端点聚类（米）</label>
+              <input type="number" min="0" step="0.1" data-build-field="endpoint_snap_tolerance"
+                     data-build-key="${key}" value="${escapeHtml(source.endpoint_snap_tolerance)}" />
+            </div>
+            <div class="source-field">
+              <label>交叉容差（米）</label>
+              <input type="number" min="0" step="0.1" data-build-field="intersection_tolerance"
+                     data-build-key="${key}" value="${escapeHtml(source.intersection_tolerance)}" />
+            </div>
+          </div>
+          <details class="advanced-source">
+            <summary>字段与标签映射</summary>
+            <div class="build-source-grid">
+              <div class="source-field">
+                <label>道路等级列</label>
+                <input type="text" data-build-field="road_class_column" data-build-key="${key}"
+                       value="${escapeHtml(source.road_class_column)}" placeholder="road_class" />
+              </div>
+              <div class="source-field">
+                <label>速度列</label>
+                <input type="text" data-build-field="speed_column" data-build-key="${key}"
+                       value="${escapeHtml(source.speed_column)}" placeholder="speed_kph" />
+              </div>
+              <div class="source-field">
+                <label>单双向列</label>
+                <input type="text" data-build-field="direction_column" data-build-key="${key}"
+                       value="${escapeHtml(source.direction_column)}" placeholder="direction" />
+              </div>
+              <div class="source-field">
+                <label>通行权限列</label>
+                <input type="text" data-build-field="access_column" data-build-key="${key}"
+                       value="${escapeHtml(source.access_column)}" placeholder="access" />
+              </div>
+              <div class="source-field">
+                <label>名称列</label>
+                <input type="text" data-build-field="name_column" data-build-key="${key}"
+                       value="${escapeHtml(source.name_column)}" placeholder="name" />
+              </div>
+            </div>
+            <div class="source-field">
+              <label>默认 OSM 标签</label>
+              <input type="text" data-build-map="tags" data-build-key="${key}"
+                     value="${escapeHtml(tagText)}" placeholder="highway=residential,access=yes" />
+            </div>
+            <div class="source-field">
+              <label>属性名映射</label>
+              <input type="text" data-build-map="property_mapping" data-build-key="${key}"
+                     value="${escapeHtml(mappingText)}" placeholder="road_type=highway,bike_access=bicycle" />
+            </div>
+          </details>
         </div>
       </article>
     `;
@@ -3157,7 +3208,7 @@ async function createVersion() {
     renderSources();
     await loadNetworks();
     await loadNetwork(created.version_id);
-    switchPane('versions');
+    switchPane('build');
     if (created.status === 'READY') {
       toast(`版本已创建并通过校验：${shortVersion(created.version_id)}`, 'success');
     } else {
@@ -3268,7 +3319,7 @@ function createNetwork() {
   renderVersionList();
   renderInspector();
   clearPreview();
-  switchPane('create');
+  switchPane('build');
   toast(`已切换到新路网：${id}`, 'success');
 }
 

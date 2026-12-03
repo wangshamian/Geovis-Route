@@ -69,8 +69,8 @@ public class RoadNetworkAPI {
         }
     }
 
-    @Operation(summary = "上传 GeoJSON 并创建路网版本",
-            description = "浏览器上传多个 GeoJSON 文件，metadata 中每个来源的 file 字段对应上传文件名。")
+    @Operation(summary = "上传路网数据并创建版本",
+            description = "支持 OSM/PBF、Shapefile、GeoJSON、GeoPackage 和 CSV；metadata 中每个来源的 file 字段对应上传文件名。")
     @PostMapping(value = "/{networkId}/versions/upload",
             consumes = "multipart/form-data",
             produces = "application/json;charset=UTF-8")
@@ -81,7 +81,7 @@ public class RoadNetworkAPI {
         Path uploadDirectory = null;
         try {
             if (files == null || files.isEmpty()) {
-                return error(400, "至少需要上传一个 GeoJSON 文件");
+                return error(400, "至少需要上传一个路网数据文件");
             }
             if (request == null || request.getSources() == null || request.getSources().isEmpty()) {
                 return error(400, "metadata.sources 不能为空");
@@ -99,6 +99,24 @@ public class RoadNetworkAPI {
                     return error(400, "metadata 引用的上传文件不存在: " + requestedName);
                 }
                 source.setFile(uploaded.toString());
+                if (source.getNodesFile() != null && !source.getNodesFile().isBlank()) {
+                    String nodesName = Path.of(source.getNodesFile()).getFileName().toString();
+                    Path uploadedNodes = uploadedFiles.get(nodesName);
+                    if (uploadedNodes == null) {
+                        return error(400, "metadata 引用的节点文件不存在: " + nodesName);
+                    }
+                    source.setNodesFile(uploadedNodes.toString());
+                }
+                if (source.getTurnRestrictionsFile() != null
+                        && !source.getTurnRestrictionsFile().isBlank()) {
+                    String restrictionsName = Path.of(source.getTurnRestrictionsFile())
+                            .getFileName().toString();
+                    Path uploadedRestrictions = uploadedFiles.get(restrictionsName);
+                    if (uploadedRestrictions == null) {
+                        return error(400, "metadata 引用的转向限制文件不存在: " + restrictionsName);
+                    }
+                    source.setTurnRestrictionsFile(uploadedRestrictions.toString());
+                }
             }
             return ResponseEntity.accepted().body(store.createVersion(networkId, request));
         } catch (RoadNetworkNotFoundException e) {

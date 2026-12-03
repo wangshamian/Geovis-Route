@@ -47,7 +47,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * 自定义路网导入器，支持 GeoPackage、Shapefile、GeoJSON 和 CSV。
+ * 统一路网导入器，支持 OSM/PBF、GeoPackage、Shapefile、GeoJSON 和 CSV。
  * <p>
  * 支持两种模式：
  * <ul>
@@ -62,7 +62,7 @@ public class CustomRoadNetworkImporter {
     private static final double COORD_KEY_SCALE = 1_000_000d;
     private static final double METERS_PER_DEGREE = 111_320d;
     private static final double MIN_PARALLEL_COSINE = 0.7d;
-    private static final String ROAD_ID_TAG = ExternalRoadSourceReader.ROAD_ID_TAG;
+    private static final String ROAD_ID_TAG = RoadSourceFeatureSupport.ROAD_ID_TAG;
 
     private static final Map<String, Integer> RESTRICTION_INDEX = Map.of(
             "maxheight", VehicleDimensionRestrictions.MAX_HEIGHT,
@@ -85,7 +85,7 @@ public class CustomRoadNetworkImporter {
     private final BaseGraph graph;
     private final EncodingManager encodingManager;
     private final OSMParsers osmParsers;
-    private final ExternalRoadSourceReader sourceReader = new ExternalRoadSourceReader();
+    private final UnifiedRoadSourceReader sourceReader = new UnifiedRoadSourceReader();
     private final GraphProcessContext processContext;
     // 动态道路使用超出真实 OSM way id 范围的合成 id，避免与 OSM 数据冲突。
     private long nextWayId = 2_000_000_000L;
@@ -103,30 +103,68 @@ public class CustomRoadNetworkImporter {
     }
 
     public ImportSummary importRoads(CustomRoadNetworkProperties config) {
+        RoadSourceImportResult result = importSource(config);
+        return new ImportSummary(result.mode(), result.nodesAdded(), result.edgesAdded(),
+                result.matchedFeatures(), result.matchedEdges(), result.skippedFeatures(),
+                result.unmatchedFeatures(), result.ambiguousFeatures());
+    }
+
+    public RoadSourceImportResult importSource(CustomRoadNetworkProperties config) {
         Path file = Path.of(config.getFile());
-        if ("osm".equalsIgnoreCase(config.getFormat())) {
-            throw new IllegalArgumentException(
-                    "OSM sources must be imported by GraphHopper OSMReader: " + file);
-        }
+        RoadSourceData sourceData;
         try {
-            return importFeatures(sourceReader.read(file, config), config, file.toAbsolutePath().toString());
+            sourceData = sourceReader.read(config);
         } catch (IOException e) {
             throw new IllegalStateException("Failed to read custom road network file: " + file.toAbsolutePath(), e);
         }
+        ImportSummary summary = importFeatures(sourceData.features(), sourceData.turnRestrictions(),
+                config, file.toAbsolutePath().toString());
+        return new RoadSourceImportResult(
+                sourceData.sourceId(),
+                sourceData.format(),
+                summary.getMode(),
+                sourceData.stats().featureCount(),
+                sourceData.stats().segmentCount(),
+                sourceData.stats().lengthMeters(),
+                sourceData.stats().invalidCoordinateCount(),
+                summary.getNodesAdded(),
+                summary.getEdgesAdded(),
+                summary.getMatchedFeatures(),
+                summary.getMatchedEdges(),
+                summary.getSkipped(),
+                summary.getUnmatchedFeatures(),
+                summary.getAmbiguousFeatures(),
+                sourceData.warnings());
     }
 
     /**
      * 直接导入内存中的 GeoJSON 文本，供运行时动态加载路网使用。
      */
     public ImportSummary importGeoJson(String geoJson, CustomRoadNetworkProperties config) {
-        return importGeoJson(geoJson, config, "runtime-api");
+        RoadSourceImportResult result = importGeoJsonSource(geoJson, config);
+        return new ImportSummary(result.mode(), result.nodesAdded(), result.edgesAdded(),
+                result.matchedFeatures(), result.matchedEdges(), result.skippedFeatures(),
+                result.unmatchedFeatures(), result.ambiguousFeatures());
     }
 
-    private ImportSummary importGeoJson(String geoJson, CustomRoadNetworkProperties config, String source) {
-        return importFeatures(sourceReader.readGeoJson(geoJson, config), config, source);
+    public RoadSourceImportResult importGeoJsonSource(String geoJson,
+                                                      CustomRoadNetworkProperties config) {
+        RoadSourceData data = new RoadSourceData("runtime-api", RoadSourceFormat.GEOJSON,
+                sourceReader.readGeoJson(geoJson, config), List.of(), List.of());
+        ImportSummary summary = importFeatures(data.features(), data.turnRestrictions(),
+                config, "runtime-api");
+        return new RoadSourceImportResult(
+                data.sourceId(), data.format(), summary.getMode(),
+                data.stats().featureCount(), data.stats().segmentCount(),
+                data.stats().lengthMeters(), data.stats().invalidCoordinateCount(),
+                summary.getNodesAdded(), summary.getEdgesAdded(),
+                summary.getMatchedFeatures(), summary.getMatchedEdges(),
+                summary.getSkipped(), summary.getUnmatchedFeatures(),
+                summary.getAmbiguousFeatures(), data.warnings());
     }
 
     private ImportSummary importFeatures(List<RoadFeature> features,
+                                         List<TurnRestrictionSpec> turnRestrictions,
                                          CustomRoadNetworkProperties config,
                                          String source) {
         if (features.isEmpty()) {
@@ -137,13 +175,16 @@ public class CustomRoadNetworkImporter {
         String mode = config.getMode() == null ? "add" : config.getMode().trim().toLowerCase(Locale.ROOT);
         return switch (mode) {
             case "overlay" -> overlayRoads(features, config, source);
-            case "add" -> addRoads(features, config, source);
+            case "add" -> addRoads(features, turnRestrictions, config, source);
             default -> throw new IllegalArgumentException(
                     "Unknown custom_roads.mode '" + config.getMode() + "', expected 'add' or 'overlay'");
         };
     }
 
-    private ImportSummary addRoads(List<RoadFeature> features, CustomRoadNetworkProperties config, String source) {
+    private ImportSummary addRoads(List<RoadFeature> features,
+                                   List<TurnRestrictionSpec> turnRestrictions,
+                                   CustomRoadNetworkProperties config,
+                                   String source) {
         double snapRadius = config.getSnapRadius() == null ? 0d : config.getSnapRadius();
         double endpointTolerance = config.getEndpointSnapTolerance() == null
                 ? 0d : config.getEndpointSnapTolerance();
@@ -194,7 +235,7 @@ public class CustomRoadNetworkImporter {
                     skippedWays++;
                 }
             }
-            applyTurnRestrictions(config, topologyNodes, incidentEdges, edgesBetweenNodes);
+        applyTurnRestrictions(turnRestrictions, topologyNodes, incidentEdges, edgesBetweenNodes);
         } finally {
             close(locationIndex);
         }
@@ -246,22 +287,33 @@ public class CustomRoadNetworkImporter {
     public OverlayPreview previewOverlay(CustomRoadNetworkProperties config) {
         Path file = Path.of(config.getFile());
         try {
-            List<RoadFeature> features = sourceReader.read(file, config);
-            if (features.isEmpty()) {
-                return new OverlayPreview(false, 0, 0, 0, 0, 0,
-                        "来源中没有可匹配的线状要素");
-            }
-            boolean applicable = findUsableHgvStorage() != null
-                    || !resolveEncodedValues(overlayTags(config)).isEmpty();
-            OverlayPlan plan = planOverlay(features, config, file.toAbsolutePath().toString());
-            int matchedEdges = plan.matches().stream().mapToInt(match -> match.edgeIds().size()).sum();
-            return new OverlayPreview(applicable, features.size(), plan.matchedFeatures(), matchedEdges,
-                    plan.unmatchedFeatures(), plan.ambiguousFeatures(),
-                    applicable ? null
-                            : "当前 Profile 没有启用重车限制存储或可覆盖的限制字段，匹配结果仅供参考");
+            RoadSourceData sourceData = sourceReader.read(config);
+            return previewOverlay(config, sourceData);
         } catch (IOException e) {
             throw new IllegalStateException("读取 overlay 来源失败: " + file.toAbsolutePath(), e);
         }
+    }
+
+    public OverlayPreview previewOverlay(CustomRoadNetworkProperties config,
+                                         RoadSourceData sourceData) {
+        List<RoadFeature> features = sourceData.features();
+        if (features.isEmpty()) {
+            return new OverlayPreview(false, 0, 0, 0, 0, 0,
+                    firstWarning(sourceData, "来源中没有可匹配的线状要素"));
+        }
+        boolean applicable = findUsableHgvStorage() != null
+                || !resolveEncodedValues(overlayTags(config)).isEmpty();
+        OverlayPlan plan = planOverlay(features, config,
+                "source:" + sourceData.sourceId());
+        int matchedEdges = plan.matches().stream().mapToInt(match -> match.edgeIds().size()).sum();
+        return new OverlayPreview(applicable, features.size(), plan.matchedFeatures(), matchedEdges,
+                plan.unmatchedFeatures(), plan.ambiguousFeatures(),
+                applicable ? null
+                        : "当前 Profile 没有启用重车限制存储或可覆盖的限制字段，匹配结果仅供参考");
+    }
+
+    private String firstWarning(RoadSourceData sourceData, String fallback) {
+        return sourceData.warnings().isEmpty() ? fallback : sourceData.warnings().get(0);
     }
 
     private OverlayPlan planOverlay(List<RoadFeature> features,
@@ -765,31 +817,15 @@ public class CustomRoadNetworkImporter {
         return coordinates;
     }
 
-    private void applyTurnRestrictions(CustomRoadNetworkProperties config,
+    private void applyTurnRestrictions(List<TurnRestrictionSpec> specs,
                                        Map<String, Integer> topologyNodes,
                                        Map<Integer, List<Integer>> incidentEdges,
                                        Map<Long, List<Integer>> edgesBetweenNodes) {
-        if (config.getTurnRestrictionsFile() == null || config.getTurnRestrictionsFile().isBlank()) {
+        if (specs == null || specs.isEmpty()) {
             return;
         }
         if (graph.getTurnCostStorage() == null || osmParsers.getRestrictionTagParsers().isEmpty()) {
-            LOGGER.warn("当前图未启用转向成本，忽略转向限制文件: {}", config.getTurnRestrictionsFile());
-            return;
-        }
-
-        Path mainFile = Path.of(config.getFile()).toAbsolutePath();
-        Path restrictionFile = Path.of(config.getTurnRestrictionsFile());
-        if (!restrictionFile.isAbsolute()) {
-            restrictionFile = mainFile.getParent().resolve(restrictionFile).normalize();
-        }
-
-        List<TurnRestrictionSpec> specs;
-        try {
-            specs = sourceReader.readTurnRestrictions(restrictionFile, config);
-        } catch (IOException e) {
-            throw new IllegalStateException("Failed to read turn restrictions: " + restrictionFile, e);
-        }
-        if (specs.isEmpty()) {
+            LOGGER.warn("当前图未启用转向成本，忽略 {} 条转向限制", specs.size());
             return;
         }
 
@@ -853,7 +889,7 @@ public class CustomRoadNetworkImporter {
             }
         }
         if (restrictions.isEmpty()) {
-            LOGGER.info("转向限制文件未生成可应用的限制: {}", restrictionFile);
+            LOGGER.info("转向限制数据未生成可应用的限制");
             return;
         }
 
@@ -866,9 +902,9 @@ public class CustomRoadNetworkImporter {
         });
         try {
             new RestrictionSetter(graph, encodedValues).setRestrictions(setters, encodedBits);
-            LOGGER.info("已应用外部路网转向限制 {} 条: {}", restrictions.size(), restrictionFile);
+            LOGGER.info("已应用外部路网转向限制 {} 条", restrictions.size());
         } catch (RuntimeException e) {
-            LOGGER.warn("应用转向限制失败，已跳过文件 {}: {}", restrictionFile, e.getMessage());
+            LOGGER.warn("应用转向限制失败，已跳过: {}", e.getMessage());
         }
     }
 

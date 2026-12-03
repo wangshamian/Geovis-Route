@@ -19,8 +19,11 @@ import org.heigit.geovisroute.routing.RoutingProfileManager;
 import org.heigit.geovisroute.routing.GraphUpdateLock;
 import org.heigit.geovisroute.routing.RoutingProfileManagerStatus;
 import org.heigit.geovisroute.routing.graphhopper.extensions.CustomRoadNetworkImporter;
-import org.heigit.geovisroute.routing.graphhopper.extensions.ExternalRoadSourceReader;
 import org.heigit.geovisroute.routing.graphhopper.extensions.GRGraphHopper;
+import org.heigit.geovisroute.routing.graphhopper.extensions.RoadSourceFormat;
+import org.heigit.geovisroute.routing.graphhopper.extensions.RoadSourceStats;
+import org.heigit.geovisroute.routing.graphhopper.extensions.RoadSourceData;
+import org.heigit.geovisroute.routing.graphhopper.extensions.UnifiedRoadSourceReader;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
@@ -76,6 +79,7 @@ public class BuildSourceService {
     });
     private final AtomicBoolean building = new AtomicBoolean(false);
     private volatile BuildSourcePlan plan;
+    private volatile boolean startupPlanApplied;
     private List<ManagedBuildDataSource> managedSources = new ArrayList<>();
 
     public BuildSourceService(EngineProperties engineProperties,
@@ -244,6 +248,7 @@ public class BuildSourceService {
     public Map<String, Object> preview(BuildSourcePlan incoming) {
         BuildSourcePlan candidate = normalize(incoming);
         BuildSourceValidation validation = validate(candidate);
+        BuildDataSourceProperties nativeOsmSource = findNativeOsmSource(candidate.getSources());
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("validation", validation);
         body.put("graphPreviewAvailable", RoutingProfileManagerStatus.isReady());
@@ -260,20 +265,42 @@ public class BuildSourceService {
             preview.put("mode", source.getMode());
             preview.put("format", source.getFormat());
 
-            CustomRoadNetworkProperties config = toImporterConfig(source);
-            if (!"osm".equals(source.getFormat())) {
-                try {
-                    ExternalRoadSourceReader.RoadSourceStats stats =
-                            new ExternalRoadSourceReader().inspect(Path.of(config.getFile()), config);
-                    preview.put("featureCount", stats.featureCount());
-                    preview.put("segmentCount", stats.segmentCount());
-                    preview.put("lengthMeters", stats.lengthMeters());
-                } catch (IOException | RuntimeException e) {
-                    preview.put("warning", "来源预检失败: " + e.getMessage());
-                }
+            if (source == nativeOsmSource) {
+                preview.put("nativeOsmImport", true);
+                preview.put("warning",
+                        "OSM 将作为基础路网由 GraphHopper 原生流式导入，此处不读取整个文件");
+                previews.add(preview);
+                continue;
             }
 
-            if ("overlay".equals(source.getMode()) && RoutingProfileManagerStatus.isReady()) {
+            CustomRoadNetworkProperties config = toImporterConfig(source);
+            RoadSourceData data = null;
+            try {
+                data = new UnifiedRoadSourceReader().read(config);
+                RoadSourceStats stats = data.stats();
+                preview.put("featureCount", stats.featureCount());
+                preview.put("segmentCount", stats.segmentCount());
+                preview.put("lengthMeters", stats.lengthMeters());
+                preview.put("invalidCoordinateCount", stats.invalidCoordinateCount());
+                if (!data.warnings().isEmpty()) {
+                    preview.put("warnings", data.warnings());
+                }
+                if (stats.segmentCount() == 0) {
+                    validation.getErrors().add(new BuildSourceValidation.Issue(
+                            source.getId(), "来源中没有可导入的线状道路几何"));
+                }
+                if (stats.invalidCoordinateCount() > 0) {
+                    validation.getErrors().add(new BuildSourceValidation.Issue(
+                            source.getId(), "来源包含 " + stats.invalidCoordinateCount() + " 个非法坐标"));
+                }
+            } catch (IOException | RuntimeException e) {
+                preview.put("warning", "来源预检失败: " + e.getMessage());
+                validation.getErrors().add(new BuildSourceValidation.Issue(
+                        source.getId(), "来源预检失败: " + e.getMessage()));
+            }
+
+            if (data != null && "overlay".equals(source.getMode())
+                    && RoutingProfileManagerStatus.isReady()) {
                 List<Map<String, Object>> profilePreviews = new ArrayList<>();
                 for (String profileName : candidate.getProfiles()) {
                     Map<String, Object> profilePreview = new LinkedHashMap<>();
@@ -290,7 +317,7 @@ public class BuildSourceService {
                                             graphHopper.getBaseGraph(),
                                             graphHopper.getEncodingManager(),
                                             graphHopper.getOSMParsers())
-                                            .previewOverlay(config);
+                                            .previewOverlay(config, data);
                             profilePreview.put("applicable", overlayPreview.isApplicable());
                             profilePreview.put("featureCount", overlayPreview.getFeatureCount());
                             profilePreview.put("matchedFeatures", overlayPreview.getMatchedFeatures());
@@ -321,6 +348,14 @@ public class BuildSourceService {
         config.setLayer(source.getLayer());
         config.setNodesFile(source.getNodesFile());
         config.setTurnRestrictionsFile(source.getTurnRestrictionsFile());
+        config.setDelimiter(source.getDelimiter());
+        config.setCharset(source.getCharset());
+        config.setFromNodeColumn(source.getFromNodeColumn());
+        config.setToNodeColumn(source.getToNodeColumn());
+        config.setGeometryColumn(source.getGeometryColumn());
+        config.setNodeIdColumn(source.getNodeIdColumn());
+        config.setLongitudeColumn(source.getLongitudeColumn());
+        config.setLatitudeColumn(source.getLatitudeColumn());
         config.setMode(source.getMode());
         config.setSnapRadius(source.getSnapRadius());
         config.setEndpointSnapTolerance(source.getEndpointSnapTolerance());
@@ -383,8 +418,37 @@ public class BuildSourceService {
             return;
         }
         applyPlan(saved);
+        startupPlanApplied = true;
         LOGGER.info("已应用建图数据源计划，Profile=" + saved.getProfiles()
                 + "，来源=" + saved.getSources().size());
+    }
+
+    public synchronized void completeStartupBuildIfNeeded() {
+        if (!startupPlanApplied) {
+            return;
+        }
+        startupPlanApplied = false;
+
+        BuildSourcePlan completed = getPlan();
+        if (completed.getSources().isEmpty()) {
+            return;
+        }
+        BuildSourceStatus status = new BuildSourceStatus();
+        status.setState("READY");
+        status.setMessage("建图完成");
+        status.setStartedAt(completed.getStatus() == null
+                ? null : completed.getStatus().getStartedAt());
+        status.setFinishedAt(Instant.now().toString());
+        completed.setStatus(status);
+        completed.setUpdatedAt(Instant.now().toString());
+        persist(completed);
+        plan = completed.copy();
+
+        try {
+            recordSuccessfulBuild(completed);
+        } catch (Exception e) {
+            LOGGER.warn("建图成功，但写入数据源管理记录失败: " + e.getMessage());
+        }
     }
 
     private void runBuild(BuildSourcePlan candidate) {
@@ -460,8 +524,16 @@ public class BuildSourceService {
             }
         });
 
+        BuildDataSourceProperties nativeOsmSource = findNativeOsmSource(saved.getSources());
+        Path nativeOsmFile = nativeOsmSource == null
+                ? null : absolutePath(nativeOsmSource.getFile());
+        if (nativeOsmFile != null) {
+            LOGGER.info("OSM 基础路网将使用 GraphHopper 原生流式导入: " + nativeOsmFile);
+        }
+
         List<CustomRoadSourceProperties> buildSources = saved.getSources().stream()
                 .filter(BuildDataSourceProperties::isEnabled)
+                .filter(source -> source != nativeOsmSource)
                 .map(this::toCustomRoadSource)
                 .toList();
 
@@ -481,8 +553,8 @@ public class BuildSourceService {
                 build = new BuildProperties();
                 profile.setBuild(build);
             }
-            build.setSourceFile(null);
-            if (buildSources.isEmpty()) {
+            build.setSourceFile(nativeOsmFile);
+            if (buildSources.isEmpty() && nativeOsmFile == null) {
                 build.setCustomRoads(null);
             } else {
                 CustomRoadNetworkProperties customRoads = new CustomRoadNetworkProperties();
@@ -492,6 +564,17 @@ public class BuildSourceService {
                 build.setCustomRoads(customRoads);
             }
         }
+    }
+
+    private BuildDataSourceProperties findNativeOsmSource(List<BuildDataSourceProperties> sources) {
+        return sources.stream()
+                .filter(BuildDataSourceProperties::isEnabled)
+                .filter(source -> RoadSourceFormat.OSM.equals(source.getFormat()))
+                .filter(source -> "add".equals(normalizeChoice(source.getMode(), "add")))
+                .filter(source -> source.getTurnRestrictionsFile() == null
+                        || source.getTurnRestrictionsFile().isBlank())
+                .findFirst()
+                .orElse(null);
     }
 
     private CustomRoadSourceProperties toCustomRoadSource(BuildDataSourceProperties source) {
@@ -504,6 +587,14 @@ public class BuildSourceService {
         config.setTurnRestrictionsFile(source.getTurnRestrictionsFile() == null
                 || source.getTurnRestrictionsFile().isBlank()
                 ? null : absolutePath(source.getTurnRestrictionsFile()).toString());
+        config.setDelimiter(source.getDelimiter());
+        config.setCharset(source.getCharset());
+        config.setFromNodeColumn(source.getFromNodeColumn());
+        config.setToNodeColumn(source.getToNodeColumn());
+        config.setGeometryColumn(source.getGeometryColumn());
+        config.setNodeIdColumn(source.getNodeIdColumn());
+        config.setLongitudeColumn(source.getLongitudeColumn());
+        config.setLatitudeColumn(source.getLatitudeColumn());
         config.setMode(source.getMode());
         config.setSnapRadius(source.getSnapRadius());
         config.setEndpointSnapTolerance(source.getEndpointSnapTolerance());
@@ -549,7 +640,7 @@ public class BuildSourceService {
         if (source.getFormat() == null || source.getFormat().isBlank()) {
             source.setFormat(detectedFormat);
         }
-        if (!List.of("osm", "shapefile", "geojson", "geopackage", "csv").contains(source.getFormat())) {
+        if (!RoadSourceFormat.isSupported(source.getFormat())) {
             errors.add(new BuildSourceValidation.Issue(sourceId,
                     "不支持的数据源格式: " + source.getFormat()));
         }
@@ -588,12 +679,6 @@ public class BuildSourceService {
         if (!"overlay".equals(mode)) {
             return;
         }
-        if ("osm".equals(source.getFormat())) {
-            errors.add(new BuildSourceValidation.Issue(
-                    source.getId(), "OSM 来源由原生解析器导入，不支持 overlay 模式"));
-            return;
-        }
-
         String strategy = normalizeChoice(source.getMatchStrategy(), "geometry");
         if (!List.of("geometry", "stable_id_then_geometry").contains(strategy)) {
             errors.add(new BuildSourceValidation.Issue(
@@ -677,27 +762,7 @@ public class BuildSourceService {
     }
 
     private String inferFormat(Path file) {
-        if (file == null) {
-            return "";
-        }
-        String name = file.getFileName().toString().toLowerCase(Locale.ROOT);
-        if (name.endsWith(".pbf") || name.endsWith(".osm")
-                || name.endsWith(".osm.gz") || name.endsWith(".osm.zip")) {
-            return "osm";
-        }
-        if (name.endsWith(".shp")) {
-            return "shapefile";
-        }
-        if (name.endsWith(".geojson") || name.endsWith(".json")) {
-            return "geojson";
-        }
-        if (name.endsWith(".gpkg")) {
-            return "geopackage";
-        }
-        if (name.endsWith(".csv")) {
-            return "csv";
-        }
-        return "";
+        return RoadSourceFormat.detect(file);
     }
 
     private EncoderNameEnum findEncoderName(String profileName) {
@@ -734,14 +799,7 @@ public class BuildSourceService {
     }
 
     private String normalizeFormat(String format) {
-        return switch (format.trim().toLowerCase(Locale.ROOT)) {
-            case "osm", "pbf" -> "osm";
-            case "shp", "shapefile" -> "shapefile";
-            case "json", "geojson" -> "geojson";
-            case "gpkg", "geopackage" -> "geopackage";
-            case "csv" -> "csv";
-            default -> format.trim().toLowerCase(Locale.ROOT);
-        };
+        return RoadSourceFormat.normalize(format);
     }
 
     private Path absolutePath(String value) {

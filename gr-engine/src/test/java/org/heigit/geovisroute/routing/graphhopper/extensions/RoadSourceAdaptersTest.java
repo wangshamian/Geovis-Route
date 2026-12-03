@@ -19,7 +19,26 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-class ExternalRoadSourceReaderTest {
+class RoadSourceAdaptersTest {
+
+    @Test
+    void shouldExposeOneSymmetricalAdapterPerSupportedFormat() {
+        List<RoadSourceAdapter> adapters = List.of(
+                new OsmRoadSourceAdapter(),
+                new ShapefileRoadSourceAdapter(),
+                new GeoJsonRoadSourceAdapter(),
+                new GeoPackageRoadSourceAdapter(),
+                new CsvRoadSourceAdapter());
+
+        assertThat(adapters)
+                .extracting(RoadSourceAdapter::format)
+                .containsExactlyInAnyOrder(
+                        RoadSourceFormat.OSM,
+                        RoadSourceFormat.SHAPEFILE,
+                        RoadSourceFormat.GEOJSON,
+                        RoadSourceFormat.GEOPACKAGE,
+                        RoadSourceFormat.CSV);
+    }
 
     @Test
     void shouldReadCsvWithExplicitNodesAndRoadAttributes(@TempDir Path tempDir) throws Exception {
@@ -44,7 +63,9 @@ class ExternalRoadSourceReaderTest {
         config.setAccessColumn("access");
         config.setNameColumn("street_name");
 
-        List<RoadFeature> features = new ExternalRoadSourceReader().read(edges, config);
+        List<RoadFeature> features = new CsvRoadSourceAdapter()
+                .read(edges, config)
+                .features();
 
         assertThat(features).hasSize(1);
         RoadFeature feature = features.get(0);
@@ -85,7 +106,8 @@ class ExternalRoadSourceReaderTest {
         config.setToNodeColumn("to");
         config.setDirectionColumn("direction");
 
-        List<RoadFeature> features = new ExternalRoadSourceReader().readGeoJson(geoJson, config);
+        List<RoadFeature> features = new GeoJsonRoadSourceAdapter()
+                .readGeoJson(geoJson, config);
 
         assertThat(features).hasSize(1);
         assertThat(features.get(0).getTags())
@@ -104,7 +126,7 @@ class ExternalRoadSourceReaderTest {
                 }
                 """;
 
-        List<RoadFeature> features = new ExternalRoadSourceReader().readGeoJson(geoJson);
+        List<RoadFeature> features = new GeoJsonRoadSourceAdapter().readGeoJson(geoJson);
 
         assertThat(features).hasSize(1);
         assertThat(features.get(0).getLines()).hasSize(1);
@@ -168,7 +190,9 @@ class ExternalRoadSourceReaderTest {
         config.setRoadClassColumn("road_type");
         config.setSpeedColumn("speed_kph");
 
-        List<RoadFeature> features = new ExternalRoadSourceReader().read(file, config);
+        List<RoadFeature> features = new GeoPackageRoadSourceAdapter()
+                .read(file, config)
+                .features();
 
         assertThat(features).hasSize(1);
         assertThat(features.get(0).getTags())
@@ -205,7 +229,7 @@ class ExternalRoadSourceReaderTest {
                 }
                 """;
 
-        List<RoadFeature> features = new ExternalRoadSourceReader().readGeoJson(geoJson);
+        List<RoadFeature> features = new GeoJsonRoadSourceAdapter().readGeoJson(geoJson);
 
         assertThat(features).hasSize(1);
         assertThat(features.get(0).getTags())

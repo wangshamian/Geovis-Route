@@ -11,6 +11,7 @@ import org.springframework.mock.web.MockMultipartFile;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -47,14 +48,16 @@ class BuildSourceServiceTest {
 
         service.applySavedPlanAtStartup();
         ProfileProperties profile = engineProperties.getProfiles().get("driving-car");
-        assertThat(profile.getBuild().getSourceFile()).isNull();
+        assertThat(profile.getBuild().getSourceFile()).isEqualTo(osm.toAbsolutePath());
         assertThat(engineProperties.getProfileDefault().getBuild().getSourceFile()).isNull();
         assertThat(profile.getBuild().getCustomRoads()).isNotNull();
         assertThat(profile.getBuild().getCustomRoads().getSources())
                 .extracting(CustomRoadSourceProperties::getFormat)
-                .containsExactly("osm", "osm", "geopackage");
+                .containsExactly("osm", "geopackage");
+        assertThat(profile.getBuild().getCustomRoads().getSources().get(0).getFile())
+                .isEqualTo(secondOsm.toAbsolutePath().toString());
         CustomRoadSourceProperties vector =
-                profile.getBuild().getCustomRoads().getSources().get(2);
+                profile.getBuild().getCustomRoads().getSources().get(1);
         assertThat(vector.getFormat()).isEqualTo("geopackage");
         assertThat(vector.getFile()).isEqualTo(geopackage.toAbsolutePath().toString());
     }
@@ -108,6 +111,14 @@ class BuildSourceServiceTest {
         source.setOnAmbiguous("best");
         source.setMissingValuePolicy("keep");
         source.setOverlayTags(List.of("maxheight", "maxweight"));
+        source.setDelimiter(";");
+        source.setCharset("GB18030");
+        source.setFromNodeColumn("from");
+        source.setToNodeColumn("to");
+        source.setGeometryColumn("shape");
+        source.setNodeIdColumn("node");
+        source.setLongitudeColumn("x");
+        source.setLatitudeColumn("y");
 
         BuildSourcePlan plan = new BuildSourcePlan();
         plan.setProfiles(List.of("driving-car"));
@@ -123,6 +134,90 @@ class BuildSourceServiceTest {
         assertThat(applied.getOnUnmatched()).isEqualTo("error");
         assertThat(applied.getOnAmbiguous()).isEqualTo("best");
         assertThat(applied.getOverlayTags()).containsExactly("maxheight", "maxweight");
+        assertThat(applied.getDelimiter()).isEqualTo(";");
+        assertThat(applied.getCharset()).isEqualTo("GB18030");
+        assertThat(applied.getFromNodeColumn()).isEqualTo("from");
+        assertThat(applied.getToNodeColumn()).isEqualTo("to");
+        assertThat(applied.getGeometryColumn()).isEqualTo("shape");
+        assertThat(applied.getNodeIdColumn()).isEqualTo("node");
+        assertThat(applied.getLongitudeColumn()).isEqualTo("x");
+        assertThat(applied.getLatitudeColumn()).isEqualTo("y");
+    }
+
+    @Test
+    void shouldAllowOsmOverlayMode(@TempDir Path tempDir) throws Exception {
+        Path osm = tempDir.resolve("overlay.osm");
+        Files.writeString(osm, """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <osm version="0.6">
+                  <node id="1" lat="23.10" lon="120.10"/>
+                  <node id="2" lat="23.20" lon="120.20"/>
+                  <way id="10">
+                    <nd ref="1"/>
+                    <nd ref="2"/>
+                    <tag k="highway" v="primary"/>
+                    <tag k="maxheight" v="3.5"/>
+                  </way>
+                </osm>
+                """);
+        BuildDataSourceProperties osmSource = source("osm-overlay", "osm", osm, null, null);
+        osmSource.setMode("overlay");
+        osmSource.setMatchTolerance(10d);
+
+        BuildSourcePlan plan = new BuildSourcePlan();
+        plan.setProfiles(List.of("driving-car"));
+        plan.setSources(List.of(osmSource));
+
+        EngineProperties engineProperties = engineProperties();
+        BuildSourceService service = new BuildSourceService(
+                engineProperties, null, tempDir.resolve("build-sources").toString());
+        service.initialize();
+        BuildSourcePlan saved = service.savePlan(plan);
+
+        assertThat(saved.getSources()).hasSize(1);
+        assertThat(saved.getSources().get(0).getFormat()).isEqualTo("osm");
+        assertThat(saved.getSources().get(0).getMode()).isEqualTo("overlay");
+
+        service.applySavedPlanAtStartup();
+        ProfileProperties profile = engineProperties.getProfiles().get("driving-car");
+        assertThat(profile.getBuild().getSourceFile()).isNull();
+        assertThat(profile.getBuild().getCustomRoads().getSources()).hasSize(1);
+    }
+
+    @Test
+    void shouldPreviewAddOsmWithoutReadingWholeFile(@TempDir Path tempDir) throws Exception {
+        Path osm = tempDir.resolve("large-region.osm.pbf");
+        Files.write(osm, new byte[]{1, 2, 3});
+
+        EngineProperties engineProperties = engineProperties();
+        BuildSourceService service = new BuildSourceService(
+                engineProperties, null, tempDir.resolve("build-sources").toString());
+        service.initialize();
+        BuildSourcePlan plan = new BuildSourcePlan();
+        plan.setProfiles(List.of("driving-car"));
+        plan.setSources(List.of(source("osm", "osm", osm, null, null)));
+        service.savePlan(plan);
+
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> previews =
+                (List<Map<String, Object>>) service.preview(plan).get("sources");
+
+        assertThat(previews).hasSize(1);
+        assertThat(previews.get(0))
+                .containsEntry("nativeOsmImport", true)
+                .containsKey("warning");
+
+        service.applySavedPlanAtStartup();
+        ProfileProperties profile = engineProperties.getProfiles().get("driving-car");
+        assertThat(profile.getBuild().getSourceFile()).isEqualTo(osm.toAbsolutePath());
+        assertThat(profile.getBuild().getCustomRoads()).isNotNull();
+        assertThat(profile.getBuild().getCustomRoads().isReplayStorage()).isFalse();
+        assertThat(profile.getBuild().getCustomRoads().getSources()).isEmpty();
+
+        service.completeStartupBuildIfNeeded();
+        assertThat(service.getPlan().getSources()).isEmpty();
+        assertThat(service.getPlan().getStatus().getState()).isEqualTo("READY");
+        assertThat(service.getManagedSources()).hasSize(1);
     }
 
     @Test

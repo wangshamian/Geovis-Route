@@ -73,7 +73,7 @@ public class CustomRoadNetworkProperties {
     @JsonProperty("property_mapping")
     private Map<String, String> propertyMapping = new LinkedHashMap<>();
     /**
-     * 建图阶段按顺序处理的多个路网输入源。OSM 使用原生解析器，其他来源可独立选择 add 或 overlay。
+     * 建图阶段按顺序处理的多个路网输入源。所有来源统一转换为路网要素，并可独立选择 add 或 overlay。
      */
     @JsonProperty("sources")
     private List<CustomRoadSourceProperties> sources = new ArrayList<>();
@@ -88,7 +88,7 @@ public class CustomRoadNetworkProperties {
     @JsonProperty("managed_store_dir")
     private String managedStoreDir = "./road-networks";
     /**
-     * add：把 GeoJSON 作为新道路注入路网图；overlay：按几何匹配已有 OSM 边并覆盖限高限宽限重等属性。
+     * add：把道路要素作为新道路注入路网图；overlay：按几何或稳定 ID 匹配已有边并覆盖限制属性。
      */
     @JsonProperty("mode")
     private String mode = "add";
@@ -154,14 +154,14 @@ public class CustomRoadNetworkProperties {
     @JsonProperty("missing_value_policy")
     private String missingValuePolicy = "keep";
     /**
-     * overlay 模式下要覆盖的属性，GeoJSON properties 中同名的值会写入匹配到的边。
+     * overlay 模式下要覆盖的属性，统一道路要素中的同名标签会写入匹配到的边。
      */
     @JsonProperty("overlay_tags")
     private List<String> overlayTags = new ArrayList<>(List.of(
             "maxheight", "maxwidth", "maxweight", "maxlength", "maxaxleload",
             "maxgradient", "maxforddepth", "maxbridgeload"));
     /**
-     * add 模式下使用的默认 OSM 标签，GeoJSON 要素自身的 properties 会覆盖同名标签。
+     * add 模式下使用的默认 OSM 标签，来源要素自身的属性会覆盖同名标签。
      */
     @JsonProperty("tags")
     private Map<String, String> tags = new LinkedHashMap<>();

@@ -159,6 +159,32 @@ class RoadNetworkStoreTest {
                 .exists();
     }
 
+    @Test
+    void shouldVersionOsmSourceThroughUnifiedValidation(@TempDir Path tempDir) throws Exception {
+        Path osm = tempDir.resolve("roads.osm");
+        Files.writeString(osm, """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <osm version="0.6">
+                  <node id="1" lat="23.10" lon="120.10"/>
+                  <node id="2" lat="23.20" lon="120.20"/>
+                  <way id="10">
+                    <nd ref="1"/>
+                    <nd ref="2"/>
+                    <tag k="highway" v="primary"/>
+                    <tag k="maxheight" v="3.5"/>
+                  </way>
+                </osm>
+                """);
+
+        RoadNetworkVersion version = new RoadNetworkStore(tempDir.resolve("store"))
+                .createVersion("osm-network", request(osm, "overlay"));
+
+        assertThat(version.getStatus()).isEqualTo(RoadNetworkVersionStatus.READY);
+        assertThat(version.getValidation().isValid()).isTrue();
+        assertThat(version.getValidation().getFeatureCount()).isEqualTo(1);
+        assertThat(version.getValidation().getSegmentCount()).isEqualTo(1);
+    }
+
     private RoadNetworkVersionRequest request(Path source, String mode) {
         CustomRoadSourceProperties sourceProperties = new CustomRoadSourceProperties();
         sourceProperties.setFile(source.toString());
