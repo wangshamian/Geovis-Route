@@ -143,6 +143,9 @@ ors:
   engine:
     init_threads: 1
     preparation_mode: false
+    # true：启动时应用 build-sources/plan.json 并初始化/建图。
+    # false：先启动管理服务，等待建图管理页触发首次建图。
+    build_on_startup: true
     graphs_data_access: RAM_STORE
     graph_management:
       enabled: false

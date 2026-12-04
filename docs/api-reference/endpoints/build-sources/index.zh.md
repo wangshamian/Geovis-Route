@@ -14,9 +14,9 @@ http://localhost:8082/gr/road-network-manager.html
 - GeoJSON：`.geojson`、`.json`
 - CSV：边表、节点表和转向限制 CSV
 
-所有启用来源地位相同，会按页面中的顺序依次导入同一张图。可以组合多个 OSM，也可以混合 OSM、Shapefile、GeoJSON、GeoPackage 和 CSV；不再限制 OSM 数量。
+所有启用来源会导入同一张图。原生 OSM/PBF 先按页面中的顺序流式追加，随后按页面中的顺序处理 Shapefile、GeoJSON、GeoPackage 和 CSV；可以混合多种来源，不再限制 OSM 数量。
 
-多个 OSM 采用追加导入，并为后续 OSM 分配独立节点编号，不会覆盖前一个 OSM 的图数据。由于当前没有跨 OSM 文件的全局 OSM 节点 ID 去重，重叠区域可能产生重复边；需要拼接区域时，应尽量使用互不重叠的裁剪范围。
+多个 OSM 均由 GraphHopper 原生流式读取并追加到同一张图，单个文件不会在预检或建图前被整体展开到 Java 堆中。每个 OSM 文件独立解析节点并映射到新的内部节点编号，不会覆盖前一个 OSM 的图数据。由于当前没有跨 OSM 文件的全局 OSM 节点 ID 去重，重叠区域可能产生重复边；需要拼接区域时，应尽量使用互不重叠的裁剪范围。
 
 Profile 选择区包含 `gr-config.yml` 中全部 Profile，包括被注释掉的 Profile：
 
@@ -47,7 +47,7 @@ Profile 选择区包含 `gr-config.yml` 中全部 Profile，包括被注释掉�
 
 Shapefile 可以一次拖入 `.shp/.dbf/.shx/.prj/.cpg`；CSV 可以分别拖入边表、节点表和转向限制表。
 
-页面包含「建图数据源」和「数据源管理」两个标签。每次建图成功后，本次使用的 Profile 和启用来源会作为一条记录加入数据源管理。删除记录只移除管理条目，不会删除原始文件、上传文件或当前路由图。
+页面包含「建图数据源」和「数据源管理」两个区域。每次建图成功后，完整 Profile 和来源清单会保留为当前计划，同时作为一条历史记录加入数据源管理。历史批次提供「继承此批」，顶部提供「继承上一批」和「合并新来源」；继承时会按文件、附属文件、格式、图层和模式去重。单个来源可以从当前完整清单中移除。删除历史记录只移除管理条目，不会删除原始文件、上传文件或当前路由图。
 
 ## 配置存储
 
@@ -65,15 +65,31 @@ ors:
     build_source_store_dir: ./build-sources
 ```
 
-保存后的计划会在下一次服务启动前自动应用到 `EngineProperties`。通过页面点击「开始建图」则会：
+是否在 `java -jar` 启动时应用保存的计划并初始化路由图，由以下字段控制：
 
-1. 对目标 Profile 按顺序应用全部启用的 OSM 与外部矢量数据源。
+```yaml
+ors:
+  engine:
+    # true：启动时应用 plan.json 并初始化/建图
+    # false：先启动管理服务，等待本页面触发首次建图
+    build_on_startup: false
+```
+
+设为 `true` 时，保存后的计划会在下一次服务启动前自动应用到 `EngineProperties`。设为 `false` 时，启动阶段不会应用 `plan.json`，也不会初始化路由图；页面和建图管理 API 仍可访问，点击「开始建图」后才会加载保存的来源并完成首次建图。此时在首次建图完成前，`/health` 保持 `503 not ready`。
+
+通过页面点击「开始建图」则会：
+
+1. 对目标 Profile 按顺序追加全部启用的 OSM/PBF，再应用外部矢量数据源。
 2. 获取全局图更新写锁。
 3. 关闭当前路由图并重新构建。
 4. 重建位置索引和 CH/Core 等预处理。
-5. 完成后恢复路由服务。
+5. 完成后恢复路由服务并保留当前完整来源清单。
 
 每次开始建图都会强制重新导入全部启用来源，不会复用上一次生成的旧图。
+开始前会再次校验保存的完整来源清单，包括文件、格式、Profile、附属文件和来源配置。
+通过页面或 API 触发建图时，外部矢量来源会被完整解析，确认至少包含线状道路几何且坐标合法。所有 `add` 模式的 OSM/PBF 都由 GraphHopper 原生流式导入，开始前只逐个探测文件头和首批元素，避免大型 PBF 在预检阶段展开为线段对象；后续解析失败会通过 `FAILED` 状态返回。任一前置校验失败时不会进入 `BUILDING`，也不会关闭或替换当前路由图。
+
+计划中的 `source_version_id` 是完整来源清单与文件大小、修改时间的内容指纹。成功建图后，`graph_source_version_id` 记录当前路由图实际使用的来源版本。历史记录也会保存对应的 `source_version_id`。
 
 建图期间 `/directions`、`/matrix`、`/isochrones`、`/snap` 等图相关接口返回 `503`。
 
@@ -85,7 +101,7 @@ ors:
 GET /gr/build-sources
 ```
 
-响应包含 `plan`、可用 `profiles`、`validation` 和构建 `status`。
+响应包含 `plan`、可用 `profiles`、`validation`、构建 `status`、`buildOnStartup` 和 `engineReady`。`plan.source_version_id` 表示当前完整清单版本，`plan.graph_source_version_id` 表示当前路由图已经成功使用的来源版本。关闭启动建图且尚未手动建图时，`engineReady` 为 `false`，即使磁盘中的上次构建状态为 `READY`，接口也会返回等待手动建图的 `IDLE` 状态。
 
 ### 保存计划
 
@@ -184,13 +200,14 @@ POST /gr/build-sources/preview
 Content-Type: application/json
 ```
 
-请求体与保存计划相同。响应包含静态文件统计和每个 Profile 的 overlay 匹配结果：
+请求体与保存计划相同。响应包含 `sourceVersionId`、静态文件统计和每个 Profile 的 overlay 匹配结果：
 
 - 匹配要素数、匹配边数
 - 未匹配和多匹配要素数
 - 当前 Profile 是否具备可覆盖的限制存储
 
 预检基于当前已加载图，不包含同一建图计划中尚未导入的 OSM 或新增道路。正式建图时仍会按计划顺序重新匹配。
+`add` 模式的 OSM/PBF 在预检中只确认文件可读并返回原生流式导入标记，不会解析全部节点和道路；这也包括同一批次中的第二个及后续 OSM 文件。
 
 ### 开始建图
 
@@ -198,7 +215,7 @@ Content-Type: application/json
 POST /gr/build-sources/build
 ```
 
-接口返回 `202 Accepted`，客户端通过 `GET /gr/build-sources` 轮询 `status.state`：
+接口返回 `202 Accepted`，客户端通过 `GET /gr/build-sources` 轮询 `status.state`。`status.source_version_id` 对应该次建图尝试使用的完整来源版本：
 
 - `IDLE`
 - `BUILDING`
@@ -225,7 +242,7 @@ Content-Type: multipart/form-data
 GET /gr/build-sources/managed
 ```
 
-返回成功建图后自动生成的数据源快照。
+返回成功建图后自动生成的数据源快照，包含 `source_version_id`、Profile 和完整来源配置。
 
 ### 删除数据源管理记录
 

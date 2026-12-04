@@ -1,9 +1,11 @@
 package org.heigit.geovisroute.api.controllers;
 
 import org.heigit.geovisroute.api.buildsource.BuildSourcePlan;
+import org.heigit.geovisroute.api.buildsource.BuildSourceGeometryPreviewRequest;
 import org.heigit.geovisroute.api.buildsource.BuildSourceService;
 import org.heigit.geovisroute.api.buildsource.BuildSourceStatus;
 import org.heigit.geovisroute.api.buildsource.BuildSourceValidation;
+import org.heigit.geovisroute.routing.RoutingProfileManagerStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -61,6 +63,16 @@ public class BuildSourceAPI {
         return ResponseEntity.ok(buildSourceService.preview(plan));
     }
 
+    @PostMapping(value = "/geometry-preview", consumes = "application/json",
+            produces = "application/json;charset=UTF-8")
+    public ResponseEntity<?> previewGeometry(@RequestBody BuildSourceGeometryPreviewRequest request) {
+        try {
+            return ResponseEntity.ok(buildSourceService.previewGeometry(request.getSources()));
+        } catch (IllegalArgumentException e) {
+            return error(400, e.getMessage());
+        }
+    }
+
     @PostMapping(value = "/build", produces = "application/json;charset=UTF-8")
     public ResponseEntity<?> build() {
         try {
@@ -104,13 +116,30 @@ public class BuildSourceAPI {
 
     private Map<String, Object> stateResponse() {
         BuildSourcePlan plan = buildSourceService.getPlan();
+        BuildSourceStatus status = stateStatus(plan.getStatus(), buildSourceService.isBuilding());
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("plan", plan);
         body.put("profiles", buildSourceService.getAvailableProfiles());
         body.put("validation", buildSourceService.validate(plan));
-        body.put("status", plan.getStatus());
+        body.put("status", status);
+        body.put("buildOnStartup", buildSourceService.isBuildOnStartupEnabled());
+        body.put("engineReady", RoutingProfileManagerStatus.isReady());
         body.put("managedSources", buildSourceService.getManagedSources());
         return body;
+    }
+
+    BuildSourceStatus stateStatus(BuildSourceStatus planStatus, boolean buildActive) {
+        BuildSourceStatus status = planStatus == null ? new BuildSourceStatus() : planStatus.copy();
+        boolean startupBuildDisabled = !buildSourceService.isBuildOnStartupEnabled();
+        boolean deferredStatus = "READY".equals(status.getState())
+                || ("BUILDING".equals(status.getState()) && !buildActive);
+        if (startupBuildDisabled && !RoutingProfileManagerStatus.isReady() && deferredStatus) {
+            status.setState("IDLE");
+            status.setMessage("服务已启动，等待在页面点击“开始建图”");
+            status.setStartedAt(null);
+            status.setFinishedAt(null);
+        }
+        return status;
     }
 
     private ResponseEntity<Map<String, Object>> error(int status, String message) {

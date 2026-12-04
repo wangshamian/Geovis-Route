@@ -200,6 +200,20 @@ public class GRGraphHopper extends GraphHopperGtfs {
     protected void importOSM() {
         super.importOSM();
 
+        List<Path> additionalOsmFiles = profileProperties == null
+                || profileProperties.getBuild() == null
+                || profileProperties.getBuild().getAdditionalSourceFiles() == null
+                ? List.of()
+                : profileProperties.getBuild().getAdditionalSourceFiles();
+        for (Path additionalOsmFile : additionalOsmFiles) {
+            if (additionalOsmFile == null) {
+                continue;
+            }
+            LOGGER.info("追加导入 OSM 基础路网（原生流式模式）: profile={}, file={}",
+                    profileProperties.getProfileName(), additionalOsmFile);
+            importAdditionalOSM(additionalOsmFile.toFile());
+        }
+
         CustomRoadNetworkProperties customRoads = profileProperties == null || profileProperties.getBuild() == null
                 ? null
                 : profileProperties.getBuild().getCustomRoads();

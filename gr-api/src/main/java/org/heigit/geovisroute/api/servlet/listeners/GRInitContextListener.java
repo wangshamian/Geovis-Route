@@ -56,6 +56,11 @@ public class GRInitContextListener implements ServletContextListener {
             copyDefaultConfigurationToFile(outputTarget);
             return;
         }
+        if (Boolean.FALSE.equals(engineProperties.getBuildOnStartup())) {
+            LOGGER.info("已关闭启动建图，等待 road-network-manager.html 触发首次建图。");
+            graphService.setIsActivatingGraphs(false);
+            return;
+        }
         try {
             buildSourceService.applySavedPlanAtStartup();
         } catch (Exception e) {

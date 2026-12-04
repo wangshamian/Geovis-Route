@@ -250,7 +250,7 @@
   }
   .panel-tabs {
     display: grid;
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     padding: 10px 12px 0;
     border-bottom: 1px solid var(--line);
   }
@@ -570,6 +570,20 @@
     background: #f8fafc;
     border-bottom: 1px solid var(--line);
   }
+  .build-source-head-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 7px;
+  }
+  .build-source-head .icon-button { width: 30px; height: 30px; flex: 0 0 auto; }
+  .compact-button {
+    min-height: 30px;
+    padding: 0 9px;
+    font-size: 10px;
+    white-space: nowrap;
+  }
   .format-badge {
     padding: 2px 7px;
     border-radius: 4px;
@@ -656,6 +670,12 @@
   .build-status[data-state="FAILED"] { border-left-color: var(--red); background: var(--red-soft); }
   .build-status strong { display: block; font-size: 12px; margin-bottom: 3px; }
   .build-status span { color: var(--muted); font-size: 11px; line-height: 1.45; }
+  .build-status .build-source-version {
+    display: block;
+    margin-top: 5px;
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    font-size: 9px;
+  }
   .validation-list { display: grid; gap: 5px; margin-top: 9px; }
   .validation-item {
     padding: 6px 8px;
@@ -718,56 +738,6 @@
   @keyframes spin { to { transform: rotate(360deg); } }
 
   .history-pane { padding: 16px 14px 22px; }
-  .managed-source-list { display: grid; gap: 8px; }
-  .managed-toolbar-actions { display: flex; align-items: center; gap: 7px; }
-  .managed-source-row {
-    display: grid;
-    gap: 8px;
-    padding: 11px;
-    border: 1px solid var(--line);
-    border-radius: 7px;
-    background: #fff;
-  }
-  .managed-source-head {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-width: 0;
-  }
-  .managed-source-name {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    color: #344054;
-    font-size: 11px;
-    font-weight: 680;
-  }
-  .managed-source-files { display: grid; gap: 5px; }
-  .managed-source-file {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    min-width: 0;
-    color: #475467;
-    font-size: 10px;
-  }
-  .managed-source-file span:last-child {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .managed-source-footer {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    color: var(--muted);
-    font-size: 10px;
-  }
-  .managed-empty,
   .build-empty {
     padding: 28px 14px;
     border: 1px dashed var(--line);
@@ -785,6 +755,11 @@
     padding: 0 4px 12px;
   }
   .history-toolbar h2 { margin: 0; font-size: 13px; }
+  .history-caption {
+    margin: 3px 0 0;
+    color: var(--muted);
+    font-size: 10px;
+  }
   .version-count {
     padding: 2px 7px;
     border-radius: 999px;
@@ -792,6 +767,16 @@
     color: #475467;
     font-size: 10px;
   }
+  .history-group + .history-group { margin-top: 18px; }
+  .history-group-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 0 4px 8px;
+  }
+  .history-group-head h3 { margin: 0; font-size: 11px; color: #344054; }
+  .history-group-count { color: var(--muted); font-size: 10px; }
   .version-list { display: grid; gap: 7px; }
   .version-row {
     position: relative;
@@ -804,12 +789,21 @@
     cursor: pointer;
   }
   .version-row:hover { border-color: #b9c4d3; background: #fbfcfe; }
+  .version-row.current {
+    border-color: #b7e4ca;
+    background: #f7fcf9;
+  }
+  .version-row.draft { border-left: 3px solid #e7a34f; }
+  .version-row.history { border-left: 3px solid #cbd5e1; }
+  .version-row.batch {
+    border-left: 3px solid var(--blue);
+    cursor: default;
+  }
   .version-row.selected {
     border-color: #9db9f8;
     box-shadow: inset 3px 0 0 var(--blue);
     background: #f8faff;
   }
-  .version-row.active { background: #f7fcf9; }
   .version-top {
     display: flex;
     align-items: center;
@@ -827,25 +821,27 @@
     font-weight: 650;
     color: #344054;
   }
-  .status-pill {
+  .version-lifecycle {
     flex: 0 0 auto;
-    padding: 3px 6px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 7px;
     border-radius: 4px;
     font-size: 9px;
     font-weight: 750;
-    letter-spacing: .04em;
+    white-space: nowrap;
   }
-  .status-pill.DRAFT { color: #9a3412; background: #fff1e8; }
-  .status-pill.READY { color: #175cd3; background: #eaf2ff; }
-  .status-pill.PUBLISHED { color: #087443; background: var(--green-soft); }
-  .active-pill {
-    padding: 3px 6px;
-    border-radius: 4px;
-    color: #087443;
-    background: var(--green-soft);
-    font-size: 9px;
-    font-weight: 700;
+  .version-lifecycle::before {
+    content: "";
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: currentColor;
   }
+  .version-lifecycle.current { color: #087443; background: var(--green-soft); }
+  .version-lifecycle.draft { color: #9a3412; background: #fff1e8; }
+  .version-lifecycle.history { color: #475467; background: #eef2f7; }
   .version-meta {
     display: flex;
     align-items: center;
@@ -863,6 +859,14 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  .batch-source-list {
+    overflow: hidden;
+    color: var(--muted);
+    font-size: 10px;
+    line-height: 1.45;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   .version-actions {
     display: flex;
     justify-content: flex-end;
@@ -875,6 +879,11 @@
     border: 1px solid transparent;
   }
   .version-actions .icon-button:hover { border-color: var(--line); }
+  .version-actions .delete-batch-button:hover {
+    color: var(--red);
+    background: var(--red-soft);
+    border-color: #efc9c4;
+  }
   .empty-list {
     min-height: 180px;
     display: grid;
@@ -957,6 +966,17 @@
     font-size: 9px;
     font-weight: 700;
     white-space: nowrap;
+  }
+  .map-preview-banner {
+    top: 58px;
+    border-color: rgba(36, 99, 235, .28);
+    background: rgba(247, 250, 255, .96);
+    color: #1948ad;
+  }
+  .map-preview-banner .label { color: #5270a6; }
+  .map-preview-banner .rebuild-badge {
+    background: var(--surface-tint);
+    color: var(--blue-dark);
   }
   .map-legend {
     position: absolute;
@@ -1348,9 +1368,15 @@
   <main class="workspace">
     <section class="control-panel">
       <div class="panel-tabs" role="tablist" aria-label="路网管理功能">
-        <button class="panel-tab active" data-pane="build" role="tab" aria-selected="true">
+        <button class="panel-tab active" data-pane="build" role="tab"
+                aria-selected="true" aria-controls="pane-build">
           <i data-lucide="database"></i>
           建图数据源
+        </button>
+        <button class="panel-tab" data-pane="versions" role="tab"
+                aria-selected="false" aria-controls="pane-versions">
+          <i data-lucide="git-branch"></i>
+          版本管理
         </button>
       </div>
 
@@ -1400,10 +1426,19 @@
         <div id="pane-versions" class="pane" hidden>
           <div class="history-pane">
             <div class="history-toolbar">
-              <h2>版本历史</h2>
+              <div>
+                <h2>版本管理</h2>
+                <p class="history-caption">建图批次记录</p>
+              </div>
               <span id="version-count" class="version-count">0</span>
             </div>
-            <div id="version-list" class="version-list"></div>
+            <section class="history-group">
+              <div class="history-group-head">
+                <h3>建图批次</h3>
+                <span id="build-batch-count" class="history-group-count">0</span>
+              </div>
+              <div id="build-batch-list" class="version-list"></div>
+            </section>
           </div>
         </div>
 
@@ -1422,17 +1457,28 @@
             <div class="section-head">
               <div>
                 <h2>建图数据源</h2>
-                <p>OSM 与外部矢量来源按顺序统一导入</p>
+                <p>当前完整清单按顺序导入，建图成功后继续保留</p>
               </div>
-              <button id="add-build-source" class="icon-button" type="button"
-                      data-tooltip="添加数据源" aria-label="添加数据源">
-                <i data-lucide="plus"></i>
-              </button>
+              <div class="build-source-head-actions">
+                <button id="inherit-latest-build-sources" class="secondary-button compact-button"
+                        type="button" disabled>
+                  <i data-lucide="history"></i>
+                  继承上一批
+                </button>
+                <button id="preview-build-sources" class="secondary-button compact-button" type="button">
+                  <i data-lucide="map"></i>
+                  地图预览
+                </button>
+                <button id="add-build-source" class="icon-button" type="button"
+                        data-tooltip="合并新来源" aria-label="合并新来源">
+                  <i data-lucide="plus"></i>
+                </button>
+              </div>
             </div>
             <div id="build-sources" class="build-sources"></div>
             <button id="add-build-source-wide" class="add-source-button" type="button">
               <i data-lucide="plus"></i>
-              添加数据源
+              合并新来源
             </button>
           </div>
 
@@ -1449,23 +1495,6 @@
             </div>
             <div id="build-validation" class="validation-list"></div>
             <div id="build-preview" class="build-preview"></div>
-          </div>
-
-          <div class="form-section">
-            <div class="section-head">
-              <div>
-                <h2>数据源管理</h2>
-                <p>建图完成后，本次使用的数据源会记录在这里</p>
-              </div>
-              <div class="managed-toolbar-actions">
-                <span id="managed-source-count" class="version-count">0</span>
-                <button id="refresh-managed-sources" class="icon-button" type="button"
-                        data-tooltip="刷新数据源管理" aria-label="刷新数据源管理">
-                  <i data-lucide="refresh-cw"></i>
-                </button>
-              </div>
-            </div>
-            <div id="managed-source-list" class="managed-source-list"></div>
           </div>
 
           <div class="create-footer">
@@ -1488,6 +1517,7 @@
             </div>
           </div>
         </div>
+
       </div>
     </section>
 
@@ -1512,10 +1542,16 @@
         <span class="rebuild-badge">图待重建</span>
       </div>
 
+      <div id="map-preview-banner" class="active-banner map-preview-banner" hidden>
+        <span class="label">来源预览</span>
+        <strong id="map-preview-name"></strong>
+        <span id="map-preview-meta" class="rebuild-badge"></span>
+      </div>
+
       <div id="map-empty" class="map-empty">
         <div class="empty-icon"><i data-lucide="route"></i></div>
-        <strong>选择或创建路网版本</strong>
-        <span>版本内的线路将显示在地图上</span>
+        <strong>选择建图来源或历史批次进行预览</strong>
+        <span>线状道路几何将显示在地图上</span>
       </div>
 
       <div class="map-legend">
@@ -1652,16 +1688,19 @@ const els = {
   buildValidate: document.getElementById('build-validate'),
   buildSave: document.getElementById('build-save'),
   buildStart: document.getElementById('build-start'),
-  managedSourceList: document.getElementById('managed-source-list'),
-  managedSourceCount: document.getElementById('managed-source-count'),
-  refreshManagedSources: document.getElementById('refresh-managed-sources'),
-  versionList: document.getElementById('version-list'),
+  inheritLatestBuildSources: document.getElementById('inherit-latest-build-sources'),
+  previewBuildSources: document.getElementById('preview-build-sources'),
+  buildBatchList: document.getElementById('build-batch-list'),
+  buildBatchCount: document.getElementById('build-batch-count'),
   versionCount: document.getElementById('version-count'),
   inspector: document.getElementById('inspector'),
   inspectId: document.getElementById('inspect-id'),
   inspectDescription: document.getElementById('inspect-description'),
   inspectBody: document.getElementById('inspect-body'),
   mapEmpty: document.getElementById('map-empty'),
+  mapPreviewBanner: document.getElementById('map-preview-banner'),
+  mapPreviewName: document.getElementById('map-preview-name'),
+  mapPreviewMeta: document.getElementById('map-preview-meta'),
   busy: document.getElementById('busy'),
   busyText: document.getElementById('busy-text'),
   toastStack: document.getElementById('toast-stack'),
@@ -1723,6 +1762,16 @@ function statusLabel(status) {
   return { DRAFT: '草稿', READY: '待发布', PUBLISHED: '已发布' }[status] || status || '未知';
 }
 
+function versionLifecycle(version) {
+  if (version.active) {
+    return { key: 'current', label: '当前版本' };
+  }
+  if (version.status === 'PUBLISHED') {
+    return { key: 'history', label: '历史版本' };
+  }
+  return { key: 'draft', label: '草稿' };
+}
+
 function setBusy(value, text = '处理中') {
   state.busy = value;
   els.busy.hidden = !value;
@@ -1734,6 +1783,7 @@ function setBusy(value, text = '处理中') {
   [els.buildValidate, els.buildSave, els.buildStart].forEach(button => {
     button.disabled = value || state.buildBusy;
   });
+  els.inheritLatestBuildSources.disabled = value || !state.managedSources.length;
 }
 
 function toast(message, type = 'info') {
@@ -1953,11 +2003,15 @@ function renderOverlayTagPicker(kind, key, selected) {
   `;
 }
 
-function newBuildSource(format = 'geopackage') {
+function newBuildSourceId() {
   state.buildSourceSequence++;
-  const id = window.crypto?.randomUUID
+  return window.crypto?.randomUUID
     ? window.crypto.randomUUID()
     : `build-source-${Date.now()}-${state.buildSourceSequence}`;
+}
+
+function newBuildSource(format = 'geopackage') {
+  const id = newBuildSourceId();
   return {
     id,
     name: `新数据源 ${state.buildSourceSequence}`,
@@ -2032,6 +2086,90 @@ function normalizeBuildSource(source) {
   };
 }
 
+function buildSourceMergeKey(source) {
+  const normalizePath = value => String(value || '').trim().replaceAll('\\', '/');
+  return [
+    normalizePath(source.file),
+    normalizePath(source.nodes_file),
+    normalizePath(source.turn_restrictions_file),
+    source.format || '',
+    source.layer || '',
+    source.mode || 'add'
+  ].join('|');
+}
+
+function markBuildPlanDirty() {
+  state.buildValidation = null;
+  state.buildPreview = null;
+  renderBuildStatus();
+}
+
+function inheritManagedSourceBatch(managedId) {
+  const batch = state.managedSources.find(item => item.id === managedId);
+  if (!batch) {
+    toast('找不到要继承的数据源批次', 'warning');
+    return;
+  }
+  const existingKeys = new Set(
+    state.buildSources.filter(source => source.file).map(buildSourceMergeKey)
+  );
+  let added = 0;
+  (batch.sources || []).forEach(source => {
+    if (!source?.file) return;
+    const key = buildSourceMergeKey(source);
+    if (existingKeys.has(key)) return;
+    const inherited = normalizeBuildSource(source);
+    inherited.id = newBuildSourceId();
+    state.buildSources.push(inherited);
+    existingKeys.add(key);
+    added++;
+  });
+
+  const profiles = new Set(state.buildPlan?.profiles || []);
+  (batch.profiles || []).forEach(profile => profiles.add(profile));
+  state.buildPlan = state.buildPlan || { version: 1, sources: [] };
+  state.buildPlan.profiles = [...profiles];
+  renderBuildProfiles();
+  renderBuildSources();
+  markBuildPlanDirty();
+
+  const version = batch.source_version_id ? `（${shortVersion(batch.source_version_id)}）` : '';
+  toast(added
+    ? `已继承 ${added} 个来源${version}`
+    : '该批次的来源已在当前清单中',
+  added ? 'success' : 'info');
+}
+
+async function deleteManagedBuildSource(managedId) {
+  const batch = state.managedSources.find(item => item.id === managedId);
+  if (!batch) {
+    toast('找不到要删除的建图批次', 'warning');
+    return;
+  }
+  const confirmed = await askConfirm({
+    title: '删除建图批次',
+    message: `将删除批次“${batch.name || shortVersion(batch.source_version_id)}”的记录。已上传的源文件和当前建图配置不会删除。`,
+    acceptText: '删除',
+    danger: true
+  });
+  if (!confirmed) return;
+
+  setBusy(true, '删除建图批次');
+  try {
+    const result = await api(
+      `/build-sources/managed/${encodeURIComponent(managedId)}`,
+      { method: 'DELETE' }
+    );
+    state.managedSources = result.sources || [];
+    renderVersionList();
+    toast('建图批次已删除', 'success');
+  } catch (error) {
+    toast(error.message || String(error), 'error');
+  } finally {
+    setBusy(false);
+  }
+}
+
 function renderBuildProfiles() {
   const selected = new Set(state.buildPlan?.profiles || []);
   els.buildProfiles.innerHTML = state.buildProfiles.map(profile => `
@@ -2048,7 +2186,7 @@ function renderBuildProfiles() {
 
 function renderBuildSources() {
   if (!state.buildSources.length) {
-    els.buildSources.innerHTML = '<div class="build-empty">尚未添加建图数据源，点击下方“添加数据源”开始配置</div>';
+    els.buildSources.innerHTML = '<div class="build-empty">尚未添加建图数据源，点击“合并新来源”或“继承上一批”开始配置</div>';
     updateBuildSummary();
     refreshIcons(els.buildSources);
     return;
@@ -2075,8 +2213,12 @@ function renderBuildSources() {
             <input type="checkbox" data-build-enabled="${key}" ${source.enabled !== false ? 'checked' : ''} />
             启用
           </label>
+          <button class="icon-button" type="button" data-preview-build-source="${key}"
+                  data-tooltip="地图预览" aria-label="地图预览">
+            ${icon('map')}
+          </button>
           <button class="icon-button" type="button" data-remove-build-source="${key}"
-                  data-tooltip="移除数据源" aria-label="移除数据源">
+                  data-tooltip="移除来源" aria-label="移除来源">
             ${icon('trash-2')}
           </button>
         </div>
@@ -2343,6 +2485,9 @@ function renderBuildStatus() {
   els.buildStatus.innerHTML = `
     <strong>${busy ? '<span class="build-spinner"></span> ' : ''}${labels[status.state] || status.state}</strong>
     <span>${escapeHtml(status.message || '')}</span>
+    ${status.source_version_id
+      ? `<span class="build-source-version">来源版本 ${escapeHtml(status.source_version_id)}</span>`
+      : ''}
   `;
   const issues = [
     ...(state.buildValidation?.errors || []).map(issue => ({ ...issue, level: 'error' })),
@@ -2352,9 +2497,18 @@ function renderBuildStatus() {
     <div class="validation-item ${issue.level}">${escapeHtml(issue.message)}</div>
   `).join('');
   renderBuildPreview();
-  els.buildUpdatedAt.textContent = state.buildPlan?.updated_at
-    ? `最近保存 ${formatDate(state.buildPlan.updated_at)}`
-    : '尚未保存配置';
+  const versionParts = [];
+  if (state.buildPlan?.source_version_id) {
+    versionParts.push(`清单 ${shortVersion(state.buildPlan.source_version_id)}`);
+  }
+  if (state.buildPlan?.graph_source_version_id) {
+    versionParts.push(`当前图 ${shortVersion(state.buildPlan.graph_source_version_id)}`);
+  }
+  if (state.buildPlan?.updated_at) {
+    versionParts.push(`保存于 ${formatDate(state.buildPlan.updated_at)}`);
+  }
+  els.buildUpdatedAt.textContent = versionParts.join(' · ') || '尚未保存配置';
+  els.inheritLatestBuildSources.disabled = !state.managedSources.length || state.busy || busy;
   state.buildBusy = busy;
   [els.buildValidate, els.buildSave, els.buildStart].forEach(button => {
     button.disabled = busy || state.busy;
@@ -2408,70 +2562,9 @@ function renderBuildPreview() {
   }).join('');
 }
 
-function renderManagedSources() {
-  els.managedSourceCount.textContent = String(state.managedSources.length);
-  if (!state.managedSources.length) {
-    els.managedSourceList.innerHTML = `
-      <div class="managed-empty">
-        建图完成后，本次使用的数据源会出现在这里。
-      </div>
-    `;
-    return;
-  }
-  els.managedSourceList.innerHTML = state.managedSources.map(source => {
-    const files = (source.sources || []).map(fileSource => `
-      <div class="managed-source-file">
-        <span class="format-badge">${escapeHtml(fileSource.format || 'file')}</span>
-        <span title="${escapeHtml(fileSource.file || '')}">${escapeHtml(fileSource.name || fileNameFromPath(fileSource.file) || '未命名文件')}</span>
-      </div>
-    `).join('');
-    const profiles = (source.profiles || []).map(profile => `
-      <span class="profile-option" title="${escapeHtml(profile)}">
-        ${escapeHtml(PROFILE_LABELS[profile] || profile)}
-      </span>
-    `).join(' ');
-    return `
-      <article class="managed-source-row" data-managed-source="${escapeHtml(source.id)}">
-        <div class="managed-source-head">
-          <span class="source-index">${icon('database')}</span>
-          <span class="managed-source-name" title="${escapeHtml(source.name || '')}">${escapeHtml(source.name || '未命名数据源')}</span>
-          <button class="icon-button" type="button" data-delete-managed-source="${escapeHtml(source.id)}"
-                  data-tooltip="删除数据源管理记录" aria-label="删除数据源管理记录">
-            ${icon('trash-2')}
-          </button>
-        </div>
-        <div class="managed-source-files">${files || '<span class="path-help">无文件信息</span>'}</div>
-        <div class="managed-source-footer">
-          <span>${profiles || '未记录 Profile'}</span>
-          <span>${escapeHtml(formatDate(source.finished_at || source.created_at))}</span>
-        </div>
-      </article>
-    `;
-  }).join('');
-  refreshIcons(els.managedSourceList);
-}
-
-async function loadManagedSources() {
-  const data = await api('/build-sources/managed');
-  state.managedSources = data.sources || [];
-  renderManagedSources();
-}
-
-async function deleteManagedSource(id) {
-  const source = state.managedSources.find(item => item.id === id);
-  if (!source) return;
-  const confirmed = await askConfirm({
-    title: '删除数据源管理记录',
-    message: `确定删除“${source.name || '该数据源'}”？原始文件和当前路由图不会被删除。`,
-    acceptText: '删除记录'
-  });
-  if (!confirmed) return;
-  const data = await api(`/build-sources/managed/${encodeURIComponent(id)}`, {
-    method: 'DELETE'
-  });
-  state.managedSources = data.sources || [];
-  renderManagedSources();
-  toast('数据源管理记录已删除', 'success');
+function syncManagedSourceActions() {
+  els.inheritLatestBuildSources.disabled = !state.managedSources.length
+    || state.busy || state.buildBusy;
 }
 
 function collectBuildPlan() {
@@ -2539,6 +2632,7 @@ async function uploadBuildFiles(sourceKey, role, files) {
   } else if (role === 'turn_restrictions') {
     source.turn_restrictions_file = result.turnRestrictionsFile;
   }
+  markBuildPlanDirty();
   renderBuildSources();
   toast(`${files.length} 个文件已上传`, 'success');
 }
@@ -2555,7 +2649,8 @@ async function loadBuildState() {
   renderBuildProfiles();
   renderBuildSources();
   renderBuildStatus();
-  renderManagedSources();
+  renderVersionList();
+  syncManagedSourceActions();
   if (state.buildStatus?.state === 'BUILDING') startBuildPolling();
 }
 
@@ -2605,7 +2700,9 @@ async function startBuild() {
   });
   if (!confirmed) return;
   try {
+    setBusy(true, '正在校验数据源');
     await saveBuildPlan(false);
+    setBusy(true, '正在启动建图任务');
     const response = await api('/build-sources/build', { method: 'POST' });
     state.buildStatus = response.status;
     state.buildPlan = response.plan;
@@ -2614,6 +2711,8 @@ async function startBuild() {
     toast('建图任务已启动', 'success');
   } catch (error) {
     toast(error.message || String(error), 'error');
+  } finally {
+    setBusy(false);
   }
 }
 
@@ -2630,7 +2729,10 @@ function startBuildPolling() {
       if (!['BUILDING'].includes(state.buildStatus?.state)) {
         stopBuildPolling();
         if (state.buildStatus?.state === 'READY') {
-          toast('路由图重建完成，本次数据源已移入数据源管理', 'success');
+          const version = state.buildStatus?.source_version_id
+            || state.buildPlan?.graph_source_version_id;
+          toast(`路由图重建完成，完整数据源清单已保留${version ? `（${shortVersion(version)}）` : ''}`,
+            'success');
           await loadBuildState();
           await loadNetworks();
           await loadNetwork();
@@ -2764,6 +2866,7 @@ function clearPreview() {
   state.previewEntities = [];
   state.previewBounds = null;
   els.mapEmpty.hidden = false;
+  els.mapPreviewBanner.hidden = true;
 }
 
 function addPreviewLine(coordinates, color, width = 4) {
@@ -2858,6 +2961,72 @@ function renderVersionPreview(version) {
   });
 }
 
+async function previewBuildSources(sourceKey = null) {
+  const sources = collectBuildPlan().sources;
+  const selected = sourceKey
+    ? sources.filter(source => buildSourceKey(source) === sourceKey)
+    : sources.filter(source => source.enabled !== false && source.file);
+  if (!selected.length) {
+    toast(sourceKey ? '该来源尚未选择文件' : '没有可预览的已启用建图来源', 'warning');
+    return;
+  }
+  const title = sourceKey
+    ? `建图来源 · ${selected[0].name || fileNameFromPath(selected[0].file) || '未命名来源'}`
+    : `当前建图清单 · ${selected.length} 个来源`;
+  await previewSourceGeometry(selected, title);
+}
+
+async function previewSourceGeometry(sources, label) {
+  setBusy(true, '读取来源几何');
+  const requestId = ++state.previewRequest;
+  try {
+    const preview = await api('/build-sources/geometry-preview', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sources })
+    });
+    if (requestId !== state.previewRequest) return;
+
+    clearPreview();
+    let lineCount = 0;
+    let coordinateCount = 0;
+    const sourceResults = preview.sources || [];
+    sourceResults.forEach(source => {
+      const lines = source.geoJson ? extractLines(source.geoJson) : [];
+      const color = COLORS[source.mode] || COLORS.add;
+      lines.forEach(line => {
+        addPreviewLine(line, color);
+        lineCount++;
+        coordinateCount += line.length;
+      });
+    });
+
+    const warnings = sourceResults.flatMap(source => source.warnings || []);
+    els.mapEmpty.hidden = lineCount > 0;
+    if (!lineCount) {
+      toast(warnings[0] || '来源中没有可显示的道路线路', 'warning');
+      return;
+    }
+
+    fitPreview();
+    const meta = `${lineCount} 条线路${preview.truncated ? ' · 已限量' : ''}`;
+    els.mapPreviewName.textContent = label;
+    els.mapPreviewMeta.textContent = meta;
+    els.mapPreviewBanner.hidden = false;
+
+    if (preview.truncated || warnings.length) {
+      const detail = preview.truncated ? '，大来源已截断' : `，${warnings.length} 条提示`;
+      toast(`已预览 ${lineCount} 条线路${detail}`, 'warning');
+    } else {
+      toast(`已预览 ${lineCount} 条线路、${coordinateCount} 个坐标点`, 'success');
+    }
+  } catch (error) {
+    toast(error.message || String(error), 'error');
+  } finally {
+    setBusy(false);
+  }
+}
+
 function fitPreview() {
   if (!state.viewer || !state.previewBounds) return;
   const bounds = state.previewBounds;
@@ -2928,42 +3097,56 @@ function actionButtons(version) {
   return buttons.join('');
 }
 
-function renderVersionList() {
-  els.versionCount.textContent = String(state.versions.length);
-  if (!state.versions.length) {
-    els.versionList.innerHTML = `
+function renderManagedBuildSources() {
+  const batches = state.managedSources || [];
+  els.buildBatchCount.textContent = String(batches.length);
+  if (!batches.length) {
+    els.buildBatchList.innerHTML = `
       <div class="empty-list">
-        <span>暂无版本</span>
+        <span>建图完成后会在这里保留数据源批次</span>
       </div>
     `;
     return;
   }
-  els.versionList.innerHTML = state.versions.map(version => {
-    const validation = version.validation || {};
-    const activeClass = version.active ? ' active' : '';
-    const selectedClass = state.selected?.version_id === version.version_id ? ' selected' : '';
+  els.buildBatchList.innerHTML = batches.map(batch => {
+    const sources = batch.sources || [];
+    const profiles = batch.profiles || [];
+    const sourceNames = sources.map(source => source.name || fileNameFromPath(source.file))
+      .filter(Boolean).join(' · ');
     return `
-      <div class="version-row${activeClass}${selectedClass}" data-version-row="${version.version_id}"
-           tabindex="0" role="button" aria-label="查看版本 ${escapeHtml(version.version_id)}">
+      <div class="version-row batch" data-build-batch-row="${escapeHtml(batch.id)}">
         <div class="version-top">
-          <span class="version-id">${escapeHtml(shortVersion(version.version_id))}</span>
-          ${version.active ? '<span class="active-pill">激活</span>' : ''}
-          <span class="status-pill ${version.status}">${statusLabel(version.status)}</span>
+          <span class="version-id">${escapeHtml(shortVersion(batch.source_version_id))}</span>
+          <span class="version-lifecycle current">建图批次</span>
         </div>
-        <div class="version-description">${escapeHtml(version.description || '无描述')}</div>
+        <div class="version-description">${escapeHtml(batch.name || '未命名建图数据源')}</div>
         <div class="version-meta">
-          <span>${icon('files')}${version.sources?.length || 0} 来源</span>
-          <span>${icon('circle-alert')}${validation.error_count || 0} 错误</span>
-          <span>${icon('clock-3')}${escapeHtml(formatDate(version.created_at))}</span>
+          <span>${icon('files')}${sources.length} 来源</span>
+          <span>${icon('layers')}${profiles.length} Profile</span>
+          <span>${icon('circle-check')}建图完成</span>
+          <span>${icon('clock-3')}${escapeHtml(formatDate(batch.finished_at || batch.created_at))}</span>
         </div>
-        <div class="version-actions">${actionButtons(version)}</div>
+        <div class="batch-source-list" title="${escapeHtml(sourceNames)}">${escapeHtml(sourceNames)}</div>
+        <div class="version-actions">
+          <button class="secondary-button compact-button" type="button"
+                  data-inherit-build-batch="${escapeHtml(batch.id)}" data-requires-idle>
+            ${icon('history')}继承此批次
+          </button>
+          <button class="icon-button delete-batch-button" type="button"
+                  data-delete-build-batch="${escapeHtml(batch.id)}"
+                  data-tooltip="删除批次" aria-label="删除批次" data-requires-idle>
+            ${icon('trash-2')}
+          </button>
+        </div>
       </div>
     `;
   }).join('');
-  refreshIcons(els.versionList);
-  document.querySelectorAll('[data-requires-idle]').forEach(el => {
-    el.disabled = state.busy || el.dataset.disabledByState === 'true';
-  });
+  refreshIcons(els.buildBatchList);
+}
+
+function renderVersionList() {
+  renderManagedBuildSources();
+  els.versionCount.textContent = String(state.managedSources.length);
 }
 
 function renderInspector() {
@@ -3080,15 +3263,13 @@ function switchPane(pane) {
   document.getElementById('pane-create').hidden = pane !== 'create';
   document.getElementById('pane-versions').hidden = pane !== 'versions';
   document.getElementById('pane-build').hidden = pane !== 'build';
-  if (pane === 'versions' && state.selected) renderInspector();
   if (pane === 'build') {
     renderBuildProfiles();
     renderBuildSources();
     renderBuildStatus();
-    renderManagedSources();
-    loadManagedSources().catch(error => {
-      toast(`读取数据源管理失败：${error.message}`, 'error');
-    });
+  }
+  if (pane === 'versions') {
+    renderVersionList();
   }
 }
 
@@ -3373,10 +3554,20 @@ document.getElementById('add-source-wide').addEventListener('click', () => {
 document.getElementById('add-build-source').addEventListener('click', () => {
   state.buildSources.push(newBuildSource());
   renderBuildSources();
+  markBuildPlanDirty();
 });
 document.getElementById('add-build-source-wide').addEventListener('click', () => {
   state.buildSources.push(newBuildSource());
   renderBuildSources();
+  markBuildPlanDirty();
+});
+els.previewBuildSources.addEventListener('click', () => previewBuildSources());
+els.inheritLatestBuildSources.addEventListener('click', () => {
+  if (!state.managedSources.length) {
+    toast('暂无可继承的历史批次', 'warning');
+    return;
+  }
+  inheritManagedSourceBatch(state.managedSources[0].id);
 });
 
 els.buildProfiles.addEventListener('change', event => {
@@ -3388,7 +3579,7 @@ els.buildProfiles.addEventListener('change', event => {
   else profiles.delete(profile);
   state.buildPlan.profiles = [...profiles];
   updateBuildSummary();
-  renderBuildStatus();
+  markBuildPlanDirty();
 });
 
 els.buildSources.addEventListener('change', event => {
@@ -3407,6 +3598,7 @@ els.buildSources.addEventListener('change', event => {
     if (source) {
       source.enabled = enabled.checked;
       renderBuildSources();
+      markBuildPlanDirty();
     }
     return;
   }
@@ -3423,6 +3615,7 @@ els.buildSources.addEventListener('change', event => {
         return;
       }
       source.overlay_tags = [...tags];
+      markBuildPlanDirty();
     }
     return;
   }
@@ -3435,6 +3628,7 @@ els.buildSources.addEventListener('change', event => {
       source.format = field.value;
       renderBuildSources();
     }
+    markBuildPlanDirty();
   }
 });
 
@@ -3473,6 +3667,7 @@ els.buildSources.addEventListener('input', event => {
     const source = state.buildSources.find(item => buildSourceKey(item) === field.dataset.buildKey);
     if (!source) return;
     source[field.dataset.buildField] = field.value;
+    markBuildPlanDirty();
     if (field.dataset.buildField === 'file' && source.name.startsWith('新数据源')) {
       const segments = field.value.split(/[\\/]/).filter(Boolean);
       if (segments.length) {
@@ -3487,17 +3682,26 @@ els.buildSources.addEventListener('input', event => {
   const mapped = event.target.closest('[data-build-map]');
   if (mapped) {
     const source = state.buildSources.find(item => buildSourceKey(item) === mapped.dataset.buildKey);
-    if (source) source[mapped.dataset.buildMap] = parseTagText(mapped.value);
+    if (source) {
+      source[mapped.dataset.buildMap] = parseTagText(mapped.value);
+      markBuildPlanDirty();
+    }
   }
 });
 
 els.buildSources.addEventListener('click', event => {
+  const previewButton = event.target.closest('[data-preview-build-source]');
+  if (previewButton) {
+    previewBuildSources(previewButton.dataset.previewBuildSource);
+    return;
+  }
   const modeButton = event.target.closest('[data-build-mode]');
   if (modeButton) {
     const source = state.buildSources.find(item => buildSourceKey(item) === modeButton.dataset.buildMode);
     if (source) {
       source.mode = modeButton.dataset.mode;
       renderBuildSources();
+      markBuildPlanDirty();
     }
     return;
   }
@@ -3506,6 +3710,8 @@ els.buildSources.addEventListener('click', event => {
     state.buildSources = state.buildSources.filter(
       item => buildSourceKey(item) !== removeButton.dataset.removeBuildSource);
     renderBuildSources();
+    markBuildPlanDirty();
+    toast('来源已从当前完整清单移除', 'success');
   }
 });
 
@@ -3532,21 +3738,6 @@ els.buildSave.addEventListener('click', async () => {
 });
 
 els.buildStart.addEventListener('click', startBuild);
-els.refreshManagedSources.addEventListener('click', async () => {
-  try {
-    await loadManagedSources();
-    toast('数据源管理已刷新', 'success');
-  } catch (error) {
-    toast(error.message || String(error), 'error');
-  }
-});
-els.managedSourceList.addEventListener('click', event => {
-  const button = event.target.closest('[data-delete-managed-source]');
-  if (!button) return;
-  deleteManagedSource(button.dataset.deleteManagedSource).catch(error => {
-    toast(error.message || String(error), 'error');
-  });
-});
 
 els.sources.addEventListener('change', event => {
   const fileInput = event.target.closest('[data-file-source]');
@@ -3605,22 +3796,16 @@ els.sources.addEventListener('click', event => {
   }
 });
 
-els.versionList.addEventListener('click', event => {
-  const action = event.target.closest('[data-action]');
-  if (action) {
-    event.stopPropagation();
-    performAction(action.dataset.action, action.dataset.versionId);
+els.buildBatchList.addEventListener('click', event => {
+  const deleteButton = event.target.closest('[data-delete-build-batch]');
+  if (deleteButton) {
+    deleteManagedBuildSource(deleteButton.dataset.deleteBuildBatch);
     return;
   }
-  const row = event.target.closest('[data-version-row]');
-  if (row) selectVersion(row.dataset.versionRow);
-});
-els.versionList.addEventListener('keydown', event => {
-  if (event.key !== 'Enter' && event.key !== ' ') return;
-  const row = event.target.closest('[data-version-row]');
-  if (!row) return;
-  event.preventDefault();
-  selectVersion(row.dataset.versionRow);
+  const button = event.target.closest('[data-inherit-build-batch]');
+  if (!button) return;
+  inheritManagedSourceBatch(button.dataset.inheritBuildBatch);
+  switchPane('build');
 });
 
 els.inspectBody.addEventListener('click', event => {

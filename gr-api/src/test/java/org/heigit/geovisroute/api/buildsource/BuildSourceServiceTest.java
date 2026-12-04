@@ -4,6 +4,7 @@ import org.heigit.geovisroute.common.EncoderNameEnum;
 import org.heigit.geovisroute.config.EngineProperties;
 import org.heigit.geovisroute.config.profile.CustomRoadSourceProperties;
 import org.heigit.geovisroute.config.profile.ProfileProperties;
+import org.heigit.geovisroute.routing.RoutingProfileManagerStatus;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.mock.web.MockMultipartFile;
@@ -14,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class BuildSourceServiceTest {
@@ -49,15 +51,15 @@ class BuildSourceServiceTest {
         service.applySavedPlanAtStartup();
         ProfileProperties profile = engineProperties.getProfiles().get("driving-car");
         assertThat(profile.getBuild().getSourceFile()).isEqualTo(osm.toAbsolutePath());
+        assertThat(profile.getBuild().getAdditionalSourceFiles())
+                .containsExactly(secondOsm.toAbsolutePath());
         assertThat(engineProperties.getProfileDefault().getBuild().getSourceFile()).isNull();
         assertThat(profile.getBuild().getCustomRoads()).isNotNull();
         assertThat(profile.getBuild().getCustomRoads().getSources())
                 .extracting(CustomRoadSourceProperties::getFormat)
-                .containsExactly("osm", "geopackage");
-        assertThat(profile.getBuild().getCustomRoads().getSources().get(0).getFile())
-                .isEqualTo(secondOsm.toAbsolutePath().toString());
+                .containsExactly("geopackage");
         CustomRoadSourceProperties vector =
-                profile.getBuild().getCustomRoads().getSources().get(1);
+                profile.getBuild().getCustomRoads().getSources().get(0);
         assertThat(vector.getFormat()).isEqualTo("geopackage");
         assertThat(vector.getFile()).isEqualTo(geopackage.toAbsolutePath().toString());
     }
@@ -87,6 +89,102 @@ class BuildSourceServiceTest {
         assertThatThrownBy(() -> service.savePlan(valid))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("文件不存在");
+    }
+
+    @Test
+    void shouldParseAllSourcesBeforeGraphRebuild(@TempDir Path tempDir) throws Exception {
+        Path malformed = tempDir.resolve("malformed.geojson");
+        Files.writeString(malformed, "{\"type\":\"FeatureCollection\",\"features\":[");
+        BuildSourceService service = new BuildSourceService(
+                engineProperties(), null, tempDir.resolve("build-sources").toString());
+        service.initialize();
+
+        BuildSourcePlan plan = new BuildSourcePlan();
+        plan.setProfiles(List.of("driving-car"));
+        plan.setSources(List.of(source("malformed", "geojson", malformed, null, null)));
+        service.savePlan(plan);
+
+        RoutingProfileManagerStatus.setReady(true);
+        try {
+            assertThatThrownBy(service::startBuild)
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("建图前来源解析失败")
+                    .hasMessageContaining("malformed");
+        } finally {
+            RoutingProfileManagerStatus.setReady(false);
+            RoutingProfileManagerStatus.setFailed(false);
+            RoutingProfileManagerStatus.setShutdown(false);
+        }
+
+        assertThat(service.getPlan().getSources()).hasSize(1);
+        assertThat(service.getPlan().getStatus().getState()).isEqualTo("IDLE");
+    }
+
+    @Test
+    void shouldRejectSourceWithoutLineGeometryBeforeGraphRebuild(@TempDir Path tempDir) throws Exception {
+        Path pointOnly = tempDir.resolve("point-only.geojson");
+        Files.writeString(pointOnly, """
+                {"type":"Feature",
+                 "properties":{},
+                 "geometry":{"type":"Point","coordinates":[120.1,23.1]}}
+                """);
+        BuildSourceService service = new BuildSourceService(
+                engineProperties(), null, tempDir.resolve("build-sources").toString());
+        service.initialize();
+
+        BuildSourcePlan plan = new BuildSourcePlan();
+        plan.setProfiles(List.of("driving-car"));
+        plan.setSources(List.of(source("point-only", "geojson", pointOnly, null, null)));
+        service.savePlan(plan);
+
+        assertThatThrownBy(() -> service.validateSourceContents(plan))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("没有可导入的线状道路几何");
+    }
+
+    @Test
+    void shouldValidateNativeOsmWithoutMaterializingWholeSource(@TempDir Path tempDir) throws Exception {
+        Path osm = tempDir.resolve("region.osm");
+        Files.writeString(osm, """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <osm version="0.6" generator="test">
+                  <node id="1" lat="23.1" lon="120.1"/>
+                  <node id="2" lat="23.2" lon="120.2"/>
+                  <way id="10">
+                    <nd ref="1"/>
+                    <nd ref="2"/>
+                    <tag k="highway" v="primary"/>
+                  </way>
+                </osm>
+                """);
+        BuildSourceService service = new BuildSourceService(
+                engineProperties(), null, tempDir.resolve("build-sources").toString());
+        service.initialize();
+
+        BuildSourcePlan plan = new BuildSourcePlan();
+        plan.setProfiles(List.of("driving-car"));
+        plan.setSources(List.of(source("native-osm", "osm", osm, null, null)));
+
+        assertThatCode(() -> service.validateSourceContents(plan))
+                .doesNotThrowAnyException();
+    }
+
+    @Test
+    void shouldRejectUnreadableNativeOsmBeforeGraphRebuild(@TempDir Path tempDir) throws Exception {
+        Path pbf = tempDir.resolve("broken.osm.pbf");
+        Files.write(pbf, new byte[]{1, 2, 3});
+        BuildSourceService service = new BuildSourceService(
+                engineProperties(), null, tempDir.resolve("build-sources").toString());
+        service.initialize();
+
+        BuildSourcePlan plan = new BuildSourcePlan();
+        plan.setProfiles(List.of("driving-car"));
+        plan.setSources(List.of(source("broken-osm", "osm", pbf, null, null)));
+
+        assertThatThrownBy(() -> service.validateSourceContents(plan))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("建图前来源解析失败")
+                .hasMessageContaining("broken.osm.pbf");
     }
 
     @Test
@@ -185,9 +283,11 @@ class BuildSourceServiceTest {
     }
 
     @Test
-    void shouldPreviewAddOsmWithoutReadingWholeFile(@TempDir Path tempDir) throws Exception {
-        Path osm = tempDir.resolve("large-region.osm.pbf");
-        Files.write(osm, new byte[]{1, 2, 3});
+    void shouldPreviewAllAddOsmSourcesWithoutReadingWholeFiles(@TempDir Path tempDir) throws Exception {
+        Path suzhou = tempDir.resolve("suzhou.osm.pbf");
+        Path taiwan = tempDir.resolve("taiwan-261027.osm.pbf");
+        Files.write(suzhou, new byte[]{1, 2, 3});
+        Files.write(taiwan, new byte[]{4, 5, 6});
 
         EngineProperties engineProperties = engineProperties();
         BuildSourceService service = new BuildSourceService(
@@ -195,28 +295,43 @@ class BuildSourceServiceTest {
         service.initialize();
         BuildSourcePlan plan = new BuildSourcePlan();
         plan.setProfiles(List.of("driving-car"));
-        plan.setSources(List.of(source("osm", "osm", osm, null, null)));
+        plan.setSources(List.of(
+                source("suzhou", "osm", suzhou, null, null),
+                source("taiwan", "osm", taiwan, null, null)));
         service.savePlan(plan);
 
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> previews =
                 (List<Map<String, Object>>) service.preview(plan).get("sources");
 
-        assertThat(previews).hasSize(1);
-        assertThat(previews.get(0))
-                .containsEntry("nativeOsmImport", true)
-                .containsKey("warning");
+        assertThat(previews).hasSize(2);
+        assertThat(previews)
+                .allSatisfy(preview -> assertThat(preview)
+                        .containsEntry("nativeOsmImport", true)
+                        .containsKey("warning"));
+
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> geometrySources = (List<Map<String, Object>>)
+                service.previewGeometry(plan.getSources()).get("sources");
+        assertThat(geometrySources).hasSize(2);
+        assertThat(geometrySources)
+                .allSatisfy(source -> assertThat((List<String>) source.get("warnings"))
+                        .anyMatch(warning -> warning.contains("暂不执行在线几何预览")));
 
         service.applySavedPlanAtStartup();
         ProfileProperties profile = engineProperties.getProfiles().get("driving-car");
-        assertThat(profile.getBuild().getSourceFile()).isEqualTo(osm.toAbsolutePath());
+        assertThat(profile.getBuild().getSourceFile()).isEqualTo(suzhou.toAbsolutePath());
+        assertThat(profile.getBuild().getAdditionalSourceFiles())
+                .containsExactly(taiwan.toAbsolutePath());
         assertThat(profile.getBuild().getCustomRoads()).isNotNull();
         assertThat(profile.getBuild().getCustomRoads().isReplayStorage()).isFalse();
         assertThat(profile.getBuild().getCustomRoads().getSources()).isEmpty();
 
         service.completeStartupBuildIfNeeded();
-        assertThat(service.getPlan().getSources()).isEmpty();
+        assertThat(service.getPlan().getSources()).hasSize(2);
         assertThat(service.getPlan().getStatus().getState()).isEqualTo("READY");
+        assertThat(service.getPlan().getGraphSourceVersionId())
+                .isEqualTo(service.getPlan().getSourceVersionId());
         assertThat(service.getManagedSources()).hasSize(1);
     }
 
@@ -331,7 +446,7 @@ class BuildSourceServiceTest {
     }
 
     @Test
-    void shouldRecordBuildClearSourcesAndDeleteManagedSources(@TempDir Path tempDir) throws Exception {
+    void shouldRecordBuildRetainSourcesAndDeleteManagedSources(@TempDir Path tempDir) throws Exception {
         Path osm = tempDir.resolve("region.osm.pbf");
         Files.write(osm, new byte[]{1, 2, 3});
         Path store = tempDir.resolve("build-sources");
@@ -347,6 +462,7 @@ class BuildSourceServiceTest {
         saved.getStatus().setStartedAt("2026-01-01T00:00:00Z");
         saved.getStatus().setFinishedAt("2026-01-01T00:01:00Z");
         service.recordSuccessfulBuild(saved);
+        service.recordSuccessfulBuild(saved);
 
         assertThat(service.getManagedSources()).hasSize(1);
         ManagedBuildDataSource managed = service.getManagedSources().get(0);
@@ -354,14 +470,19 @@ class BuildSourceServiceTest {
         assertThat(managed.getSources()).hasSize(1);
         assertThat(managed.getSources().get(0).getFormat()).isEqualTo("osm");
         assertThat(service.getPlan().getProfiles()).containsExactly("driving-car");
-        assertThat(service.getPlan().getSources()).isEmpty();
+        assertThat(service.getPlan().getSources()).hasSize(1);
         assertThat(service.getPlan().getStatus().getState()).isEqualTo("READY");
-        assertThat(service.getPlan().getStatus().getMessage()).contains("已清空");
+        assertThat(service.getPlan().getStatus().getMessage()).contains("已保留");
+        assertThat(service.getPlan().getSourceVersionId()).startsWith("bsv-");
+        assertThat(service.getPlan().getGraphSourceVersionId())
+                .isEqualTo(service.getPlan().getSourceVersionId());
+        assertThat(managed.getSourceVersionId())
+                .isEqualTo(service.getPlan().getSourceVersionId());
 
         BuildSourceService reloaded = new BuildSourceService(
                 engineProperties(), null, store.toString());
         reloaded.initialize();
-        assertThat(reloaded.getPlan().getSources()).isEmpty();
+        assertThat(reloaded.getPlan().getSources()).hasSize(1);
         assertThat(reloaded.getManagedSources()).hasSize(1);
         assertThat(reloaded.deleteManagedSource(managed.getId())).isTrue();
 
@@ -369,6 +490,38 @@ class BuildSourceServiceTest {
                 engineProperties(), null, store.toString());
         afterDelete.initialize();
         assertThat(afterDelete.getManagedSources()).isEmpty();
+    }
+
+    @Test
+    void shouldGenerateStableSourceVersionIdForEquivalentSourceLists(@TempDir Path tempDir) throws Exception {
+        Path osm = tempDir.resolve("region.osm.pbf");
+        Files.write(osm, new byte[]{1, 2, 3});
+        BuildSourceService service = new BuildSourceService(
+                engineProperties(), null, tempDir.resolve("build-sources").toString());
+        service.initialize();
+
+        BuildSourcePlan first = new BuildSourcePlan();
+        first.setProfiles(List.of("driving-car"));
+        first.setSources(List.of(source("first-id", "osm", osm, null, null)));
+        String firstVersionId = service.savePlan(first).getSourceVersionId();
+
+        BuildSourcePlan equivalent = new BuildSourcePlan();
+        equivalent.setProfiles(List.of("driving-car"));
+        BuildDataSourceProperties renamed =
+                source("second-id", "osm", osm, null, null);
+        renamed.setName("renamed-source");
+        equivalent.setSources(List.of(renamed));
+        BuildSourcePlan savedEquivalent = service.savePlan(equivalent);
+
+        assertThat(firstVersionId).startsWith("bsv-");
+        assertThat(savedEquivalent.getSourceVersionId()).isEqualTo(firstVersionId);
+
+        Files.write(osm, new byte[]{1, 2, 3, 4});
+        BuildSourcePlan changedContent = new BuildSourcePlan();
+        changedContent.setProfiles(List.of("driving-car"));
+        changedContent.setSources(List.of(source("third-id", "osm", osm, null, null)));
+        assertThat(service.savePlan(changedContent).getSourceVersionId())
+                .isNotEqualTo(firstVersionId);
     }
 
     private EngineProperties engineProperties() {

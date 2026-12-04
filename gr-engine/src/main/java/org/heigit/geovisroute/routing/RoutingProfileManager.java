@@ -34,9 +34,27 @@ public class RoutingProfileManager {
     private static RoutingProfileManager instance;
 
     public RoutingProfileManager(EngineProperties config, String graphVersion) {
-        if (instance == null) {
+        this(config, graphVersion, false, true);
+    }
+
+    public RoutingProfileManager(EngineProperties config, String graphVersion,
+                                 boolean forceRebuild, boolean exitOnFailure) {
+        synchronized (RoutingProfileManager.class) {
+            if (instance != null) {
+                return;
+            }
             instance = this;
-            initialize(config, graphVersion);
+        }
+        try {
+            initializeInternal(config, graphVersion, exitOnFailure, forceRebuild);
+        } finally {
+            if (!RoutingProfileManagerStatus.isReady()) {
+                synchronized (RoutingProfileManager.class) {
+                    if (instance == this) {
+                        instance = null;
+                    }
+                }
+            }
         }
     }
 
@@ -45,6 +63,10 @@ public class RoutingProfileManager {
             throw new UnsupportedOperationException("RoutingProfileManager has not been initialized!");
         }
         return instance;
+    }
+
+    public static synchronized boolean isInitialized() {
+        return instance != null;
     }
 
     public synchronized void initialize(EngineProperties config, String graphVersion) {

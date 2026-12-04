@@ -5,6 +5,7 @@ import org.heigit.geovisroute.util.AppInfo;
 import org.heigit.geovisroute.config.EngineProperties;
 import org.heigit.geovisroute.routing.RoutingProfile;
 import org.heigit.geovisroute.routing.RoutingProfileManager;
+import org.heigit.geovisroute.routing.RoutingProfileManagerStatus;
 import org.heigit.geovisroute.routing.graphhopper.extensions.manage.GRGraphManager;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -46,6 +47,14 @@ public class GraphService {
 
     public void setIsActivatingGraphs(boolean value) {
         isActivatingGraphs.set(value);
+    }
+
+    public boolean canStartGraphBuild() {
+        if (RoutingProfileManagerStatus.isReady()) {
+            return true;
+        }
+        return Boolean.FALSE.equals(engineProperties.getBuildOnStartup())
+                && !isActivatingGraphs.get();
     }
 
     @Async
@@ -214,21 +223,33 @@ public class GraphService {
         isActivatingGraphs.set(true);
         try {
             graphManagers.clear();
-            RoutingProfileManager routingProfileManager = RoutingProfileManager.getInstance();
-            routingProfileManager.rebuild(engineProperties, AppInfo.GRAPH_VERSION, forceRebuild);
-            for (RoutingProfile profile : routingProfileManager.getUniqueProfiles()) {
-                GRGraphManager orsGraphManager = profile.getGraphhopper().getOrsGraphManager();
-                if (orsGraphManager != null && orsGraphManager.useGraphRepository()) {
-                    LOGGER.debug("[%s] 正在将 profile %s（encoder 为 %s）的 orsGraphManager 添加到 GraphService".formatted(
-                            orsGraphManager.getQualifiedProfileName(),
-                            orsGraphManager.getQualifiedProfileName(),
-                            profile.getProfileConfiguration().getEncoderName()));
-                    addGraphManagerInstance(orsGraphManager);
-                }
+            RoutingProfileManager routingProfileManager;
+            if (RoutingProfileManager.isInitialized()) {
+                routingProfileManager = RoutingProfileManager.getInstance();
+                routingProfileManager.rebuild(engineProperties, AppInfo.GRAPH_VERSION, forceRebuild);
+            } else {
+                RoutingProfileManagerStatus.setFailed(false);
+                RoutingProfileManagerStatus.setShutdown(false);
+                routingProfileManager = new RoutingProfileManager(
+                        engineProperties, AppInfo.GRAPH_VERSION, forceRebuild, false);
             }
+            registerGraphManagers(routingProfileManager);
             LOGGER.info("路由图重建完成: " + trigger);
         } finally {
             isActivatingGraphs.set(false);
+        }
+    }
+
+    private void registerGraphManagers(RoutingProfileManager routingProfileManager) {
+        for (RoutingProfile profile : routingProfileManager.getUniqueProfiles()) {
+            GRGraphManager orsGraphManager = profile.getGraphhopper().getOrsGraphManager();
+            if (orsGraphManager != null && orsGraphManager.useGraphRepository()) {
+                LOGGER.debug("[%s] 正在将 profile %s（encoder 为 %s）的 orsGraphManager 添加到 GraphService".formatted(
+                        orsGraphManager.getQualifiedProfileName(),
+                        orsGraphManager.getQualifiedProfileName(),
+                        profile.getProfileConfiguration().getEncoderName()));
+                addGraphManagerInstance(orsGraphManager);
+            }
         }
     }
 }

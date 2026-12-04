@@ -142,6 +142,7 @@ public class OSMInputFile implements Sink, OSMInput {
                 throw new IllegalArgumentException("Cannot instantiate " + clName, e);
             }
         } else {
+            ips.close();
             throw new IllegalArgumentException("Input file is not of valid type " + file.getPath());
         }
     }

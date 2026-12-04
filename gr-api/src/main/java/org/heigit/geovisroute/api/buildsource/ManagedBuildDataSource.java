@@ -12,6 +12,8 @@ import java.util.List;
 public class ManagedBuildDataSource {
     private String id;
     private String name;
+    @JsonProperty("source_version_id")
+    private String sourceVersionId;
     @JsonProperty("created_at")
     private String createdAt;
     private List<String> profiles = new ArrayList<>();
@@ -25,6 +27,7 @@ public class ManagedBuildDataSource {
         ManagedBuildDataSource copy = new ManagedBuildDataSource();
         copy.setId(id);
         copy.setName(name);
+        copy.setSourceVersionId(sourceVersionId);
         copy.setCreatedAt(createdAt);
         copy.setProfiles(new ArrayList<>(profiles));
         copy.setSources(new ArrayList<>(sources));

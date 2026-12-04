@@ -1,9 +1,14 @@
 package org.heigit.geovisroute.api.buildsource;
 
 import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.core.type.TypeReference;
+import com.graphhopper.reader.ReaderElement;
+import com.graphhopper.reader.osm.OSMInputFile;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import org.apache.log4j.Logger;
@@ -23,6 +28,7 @@ import org.heigit.geovisroute.routing.graphhopper.extensions.GRGraphHopper;
 import org.heigit.geovisroute.routing.graphhopper.extensions.RoadSourceFormat;
 import org.heigit.geovisroute.routing.graphhopper.extensions.RoadSourceStats;
 import org.heigit.geovisroute.routing.graphhopper.extensions.RoadSourceData;
+import org.heigit.geovisroute.routing.graphhopper.extensions.RoadFeature;
 import org.heigit.geovisroute.routing.graphhopper.extensions.UnifiedRoadSourceReader;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -33,20 +39,25 @@ import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import javax.xml.stream.XMLStreamException;
 
 @Service
 public class BuildSourceService {
@@ -66,6 +77,11 @@ public class BuildSourceService {
             "foot-hiking",
             "wheelchair",
             "public-transport");
+    private static final int MAX_GEOMETRY_PREVIEW_SOURCES = 50;
+    private static final int MAX_GEOMETRY_PREVIEW_LINES = 5_000;
+    private static final int MAX_GEOMETRY_PREVIEW_COORDINATES = 200_000;
+    private static final int MAX_GEOMETRY_PREVIEW_POINTS_PER_LINE = 4_000;
+    private static final int MAX_GEOMETRY_PREVIEW_WARNINGS = 20;
 
     private final EngineProperties engineProperties;
     private final GraphService graphService;
@@ -96,8 +112,22 @@ public class BuildSourceService {
     @PostConstruct
     public void initialize() {
         plan = readPlan();
+        if (plan.getSources() != null && !plan.getSources().isEmpty()) {
+            if (plan.getSourceVersionId() == null || plan.getSourceVersionId().isBlank()) {
+                plan.setSourceVersionId(calculateSourceVersionId(plan));
+            }
+            if (plan.getStatus() != null && "READY".equals(plan.getStatus().getState())
+                    && (plan.getGraphSourceVersionId() == null
+                    || plan.getGraphSourceVersionId().isBlank())) {
+                plan.setGraphSourceVersionId(plan.getSourceVersionId());
+            }
+            persist(plan);
+        }
         boolean managedFileExists = Files.isRegularFile(managedSourcesFile);
         managedSources = readManagedSources();
+        if (deduplicateManagedSources()) {
+            persistManagedSources();
+        }
         if (!managedFileExists && plan.getStatus() != null
                 && "READY".equals(plan.getStatus().getState())
                 && !plan.getSources().isEmpty()) {
@@ -118,6 +148,14 @@ public class BuildSourceService {
         return profiles;
     }
 
+    public boolean isBuildOnStartupEnabled() {
+        return !Boolean.FALSE.equals(engineProperties.getBuildOnStartup());
+    }
+
+    public boolean isBuilding() {
+        return building.get();
+    }
+
     public synchronized List<ManagedBuildDataSource> getManagedSources() {
         return managedSources.stream()
                 .sorted((left, right) -> String.valueOf(right.getCreatedAt())
@@ -135,17 +173,27 @@ public class BuildSourceService {
     }
 
     synchronized void recordSuccessfulBuild(BuildSourcePlan completedPlan) {
-        managedSources.add(createManagedDataSource(completedPlan));
-        persistManagedSources();
-
-        BuildSourcePlan clearedPlan = completedPlan.copy();
-        clearedPlan.setSources(new ArrayList<>());
-        clearedPlan.setUpdatedAt(Instant.now().toString());
-        if (clearedPlan.getStatus() != null) {
-            clearedPlan.getStatus().setMessage("建图完成，建图数据源已清空");
+        BuildSourcePlan retainedPlan = completedPlan.copy();
+        if (retainedPlan.getSourceVersionId() == null
+                || retainedPlan.getSourceVersionId().isBlank()) {
+            retainedPlan.setSourceVersionId(calculateSourceVersionId(retainedPlan));
         }
-        persist(clearedPlan);
-        plan = clearedPlan.copy();
+        retainedPlan.setGraphSourceVersionId(retainedPlan.getSourceVersionId());
+        retainedPlan.setUpdatedAt(Instant.now().toString());
+        if (retainedPlan.getStatus() != null) {
+            retainedPlan.getStatus().setState("READY");
+            retainedPlan.getStatus().setSourceVersionId(retainedPlan.getSourceVersionId());
+            retainedPlan.getStatus().setMessage("建图完成，完整数据源清单已保留");
+        }
+
+        persist(retainedPlan);
+        plan = retainedPlan.copy();
+        ManagedBuildDataSource managed = createManagedDataSource(retainedPlan);
+        if (managedSources.stream().noneMatch(
+                existing -> managedAttemptKey(existing).equals(managedAttemptKey(managed)))) {
+            managedSources.add(managed);
+            persistManagedSources();
+        }
     }
 
     public BuildUploadResult storeUpload(String role, List<MultipartFile> uploads) {
@@ -197,10 +245,13 @@ public class BuildSourceService {
         if (!validation.isValid()) {
             throw new IllegalArgumentException(firstErrorMessage(validation));
         }
+        normalized.setSourceVersionId(calculateSourceVersionId(normalized));
+        normalized.setGraphSourceVersionId(plan == null ? null : plan.getGraphSourceVersionId());
         normalized.setUpdatedAt(Instant.now().toString());
         BuildSourceStatus status = new BuildSourceStatus();
         status.setState("IDLE");
         status.setMessage("配置已保存，等待建图");
+        status.setSourceVersionId(normalized.getSourceVersionId());
         normalized.setStatus(status);
         persist(normalized);
         plan = normalized.copy();
@@ -248,9 +299,12 @@ public class BuildSourceService {
     public Map<String, Object> preview(BuildSourcePlan incoming) {
         BuildSourcePlan candidate = normalize(incoming);
         BuildSourceValidation validation = validate(candidate);
-        BuildDataSourceProperties nativeOsmSource = findNativeOsmSource(candidate.getSources());
+        String sourceVersionId = calculateSourceVersionId(candidate);
+        List<BuildDataSourceProperties> nativeOsmSources =
+                findNativeOsmSources(candidate.getSources());
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("validation", validation);
+        body.put("sourceVersionId", sourceVersionId);
         body.put("graphPreviewAvailable", RoutingProfileManagerStatus.isReady());
         body.put("note", "Overlay 匹配结果基于当前已加载图，不包含同一计划中尚未建图的数据源。");
 
@@ -265,7 +319,7 @@ public class BuildSourceService {
             preview.put("mode", source.getMode());
             preview.put("format", source.getFormat());
 
-            if (source == nativeOsmSource) {
+            if (nativeOsmSources.contains(source)) {
                 preview.put("nativeOsmImport", true);
                 preview.put("warning",
                         "OSM 将作为基础路网由 GraphHopper 原生流式导入，此处不读取整个文件");
@@ -341,6 +395,184 @@ public class BuildSourceService {
         return body;
     }
 
+    public Map<String, Object> previewGeometry(List<BuildDataSourceProperties> requestedSources) {
+        if (requestedSources == null || requestedSources.isEmpty()) {
+            throw new IllegalArgumentException("至少选择一个数据源");
+        }
+        if (requestedSources.size() > MAX_GEOMETRY_PREVIEW_SOURCES) {
+            throw new IllegalArgumentException("单次最多预览 " + MAX_GEOMETRY_PREVIEW_SOURCES + " 个数据源");
+        }
+
+        BuildSourcePlan candidate = new BuildSourcePlan();
+        candidate.setProfiles(new ArrayList<>(getAvailableProfiles()));
+        candidate.setSources(new ArrayList<>(requestedSources));
+        candidate = normalize(candidate);
+        List<BuildDataSourceProperties> nativeOsmSources =
+                findNativeOsmSources(candidate.getSources());
+
+        List<Map<String, Object>> sources = new ArrayList<>();
+        int totalFeatureCount = 0;
+        int totalLineCount = 0;
+        int totalCoordinateCount = 0;
+        boolean truncated = false;
+
+        for (BuildDataSourceProperties source : candidate.getSources()) {
+            Map<String, Object> sourcePreview = new LinkedHashMap<>();
+            String sourceId = source.getId();
+            sourcePreview.put("sourceId", sourceId);
+            sourcePreview.put("name", source.getName());
+            sourcePreview.put("mode", normalizeChoice(source.getMode(), "add"));
+            sourcePreview.put("format", source.getFormat());
+            sourcePreview.put("featureCount", 0);
+            sourcePreview.put("lineCount", 0);
+            sourcePreview.put("coordinateCount", 0);
+            sourcePreview.put("truncated", false);
+            List<String> warnings = new ArrayList<>();
+
+            if (source.getFile() == null || source.getFile().isBlank()) {
+                warnings.add("未选择数据源文件");
+            } else if (nativeOsmSources.contains(source)) {
+                warnings.add("OSM/PBF 基础路网文件较大，暂不执行在线几何预览");
+            } else {
+                try {
+                    RoadSourceData data = new UnifiedRoadSourceReader().read(toImporterConfig(source));
+                    ObjectNode featureCollection = MAPPER.createObjectNode();
+                    featureCollection.put("type", "FeatureCollection");
+                    ArrayNode features = featureCollection.putArray("features");
+
+                    int sourceLineCount = 0;
+                    int sourceCoordinateCount = 0;
+                    boolean sourceTruncated = false;
+                    featureLoop:
+                    for (int featureIndex = 0; featureIndex < data.features().size(); featureIndex++) {
+                        RoadFeature feature = data.features().get(featureIndex);
+                        for (int lineIndex = 0; lineIndex < feature.getLines().size(); lineIndex++) {
+                            if (totalLineCount >= MAX_GEOMETRY_PREVIEW_LINES) {
+                                truncated = true;
+                                sourceTruncated = true;
+                                break featureLoop;
+                            }
+                            PreviewLine previewLine = previewLine(feature.getLines().get(lineIndex));
+                            if (previewLine.coordinates().size() < 2) {
+                                continue;
+                            }
+                            if (totalCoordinateCount + previewLine.coordinates().size()
+                                    > MAX_GEOMETRY_PREVIEW_COORDINATES) {
+                                truncated = true;
+                                sourceTruncated = true;
+                                break featureLoop;
+                            }
+                            if (previewLine.downsampled()) {
+                                truncated = true;
+                                sourceTruncated = true;
+                            }
+
+                            ObjectNode outputFeature = features.addObject();
+                            outputFeature.put("type", "Feature");
+                            ObjectNode properties = outputFeature.putObject("properties");
+                            properties.put("source_id", sourceId);
+                            properties.put("source_name", source.getName());
+                            properties.put("mode", normalizeChoice(source.getMode(), "add"));
+                            properties.put("format", source.getFormat());
+                            properties.put("feature_index", featureIndex);
+                            properties.put("line_index", lineIndex);
+
+                            ObjectNode geometry = outputFeature.putObject("geometry");
+                            geometry.put("type", "LineString");
+                            ArrayNode coordinates = geometry.putArray("coordinates");
+                            for (List<Double> point : previewLine.coordinates()) {
+                                ArrayNode position = coordinates.addArray();
+                                position.add(point.get(0));
+                                position.add(point.get(1));
+                            }
+
+                            sourceLineCount++;
+                            sourceCoordinateCount += previewLine.coordinates().size();
+                            totalLineCount++;
+                            totalCoordinateCount += previewLine.coordinates().size();
+                        }
+                    }
+
+                    sourcePreview.put("geoJson", featureCollection);
+                    sourcePreview.put("featureCount", data.stats().featureCount());
+                    sourcePreview.put("lineCount", sourceLineCount);
+                    sourcePreview.put("coordinateCount", sourceCoordinateCount);
+                    sourcePreview.put("truncated", sourceTruncated);
+                    totalFeatureCount += data.stats().featureCount();
+                    warnings.addAll(limitWarnings(data.warnings()));
+                } catch (IOException | RuntimeException e) {
+                    warnings.add("来源解析失败: " + (e.getMessage() == null
+                            ? e.getClass().getSimpleName() : e.getMessage()));
+                }
+            }
+
+            sourcePreview.put("warnings", warnings);
+            sources.add(sourcePreview);
+        }
+
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("sources", sources);
+        body.put("featureCount", totalFeatureCount);
+        body.put("lineCount", totalLineCount);
+        body.put("coordinateCount", totalCoordinateCount);
+        body.put("truncated", truncated);
+        body.put("note", "仅展示来源中的线状道路几何，不等同于建图后的路由图。");
+        return body;
+    }
+
+    private PreviewLine previewLine(List<double[]> line) {
+        List<List<Double>> coordinates = new ArrayList<>();
+        boolean downsampled = false;
+        if (line == null || line.isEmpty()) {
+            return new PreviewLine(coordinates, false);
+        }
+
+        List<Integer> selectedIndexes = new ArrayList<>();
+        if (line.size() <= MAX_GEOMETRY_PREVIEW_POINTS_PER_LINE) {
+            for (int index = 0; index < line.size(); index++) {
+                selectedIndexes.add(index);
+            }
+        } else {
+            downsampled = true;
+            int lastIndex = -1;
+            for (int index = 0; index < MAX_GEOMETRY_PREVIEW_POINTS_PER_LINE; index++) {
+                int sourceIndex = (int) Math.round(
+                        index * (line.size() - 1d) / (MAX_GEOMETRY_PREVIEW_POINTS_PER_LINE - 1d));
+                if (sourceIndex != lastIndex) {
+                    selectedIndexes.add(sourceIndex);
+                    lastIndex = sourceIndex;
+                }
+            }
+        }
+
+        for (int index : selectedIndexes) {
+            double[] point = line.get(index);
+            if (point == null || point.length < 2
+                    || !Double.isFinite(point[0]) || !Double.isFinite(point[1])
+                    || point[0] < -90d || point[0] > 90d
+                    || point[1] < -180d || point[1] > 180d) {
+                continue;
+            }
+            coordinates.add(List.of(point[1], point[0]));
+        }
+        return new PreviewLine(coordinates, downsampled);
+    }
+
+    private List<String> limitWarnings(List<String> warnings) {
+        if (warnings == null || warnings.isEmpty()) {
+            return new ArrayList<>();
+        }
+        List<String> limited = new ArrayList<>(
+                warnings.subList(0, Math.min(warnings.size(), MAX_GEOMETRY_PREVIEW_WARNINGS)));
+        if (warnings.size() > MAX_GEOMETRY_PREVIEW_WARNINGS) {
+            limited.add("另有 " + (warnings.size() - MAX_GEOMETRY_PREVIEW_WARNINGS) + " 条警告未显示");
+        }
+        return limited;
+    }
+
+    private record PreviewLine(List<List<Double>> coordinates, boolean downsampled) {
+    }
+
     private CustomRoadNetworkProperties toImporterConfig(BuildDataSourceProperties source) {
         CustomRoadNetworkProperties config = new CustomRoadNetworkProperties();
         config.setFile(source.getFile() == null ? null : absolutePath(source.getFile()).toString());
@@ -395,12 +627,24 @@ public class BuildSourceService {
             building.set(false);
             throw new IllegalArgumentException(firstErrorMessage(validation));
         }
-        if (!RoutingProfileManagerStatus.isReady()) {
+        if (graphService == null
+                ? !RoutingProfileManagerStatus.isReady()
+                : !graphService.canStartGraphBuild()) {
             building.set(false);
             throw new IllegalStateException("路由引擎尚未初始化完成");
         }
+        try {
+            validateSourceContents(candidate);
+        } catch (IllegalArgumentException e) {
+            building.set(false);
+            throw e;
+        }
 
-        candidate.setStatus(buildingStatus());
+        candidate.setSourceVersionId(calculateSourceVersionId(candidate));
+        candidate.setStatus(buildingStatus(candidate.getSourceVersionId()));
+        LOGGER.info("建图来源清单校验通过: sourceVersionId=" + candidate.getSourceVersionId()
+                + ", profiles=" + candidate.getProfiles()
+                + ", sources=" + candidate.getSources().size());
         persist(candidate);
         plan = candidate.copy();
         buildExecutor.submit(() -> runBuild(candidate));
@@ -436,6 +680,7 @@ public class BuildSourceService {
         BuildSourceStatus status = new BuildSourceStatus();
         status.setState("READY");
         status.setMessage("建图完成");
+        status.setSourceVersionId(completed.getSourceVersionId());
         status.setStartedAt(completed.getStatus() == null
                 ? null : completed.getStatus().getStartedAt());
         status.setFinishedAt(Instant.now().toString());
@@ -465,7 +710,7 @@ public class BuildSourceService {
 
             BuildSourceStatus status = plan.getStatus().copy();
             status.setState("READY");
-            status.setMessage("建图完成");
+            status.setMessage("建图完成，完整数据源清单已保留");
             status.setFinishedAt(Instant.now().toString());
             candidate.setStatus(status);
             persist(candidate);
@@ -491,6 +736,7 @@ public class BuildSourceService {
         BuildSourceStatus status = new BuildSourceStatus();
         status.setState("FAILED");
         status.setMessage(message);
+        status.setSourceVersionId(candidate.getSourceVersionId());
         status.setStartedAt(candidate.getStatus() == null ? null : candidate.getStatus().getStartedAt());
         status.setFinishedAt(Instant.now().toString());
         candidate.setStatus(status);
@@ -498,12 +744,109 @@ public class BuildSourceService {
         plan = candidate.copy();
     }
 
-    private BuildSourceStatus buildingStatus() {
+    private BuildSourceStatus buildingStatus(String sourceVersionId) {
         BuildSourceStatus status = new BuildSourceStatus();
         status.setState("BUILDING");
         status.setMessage("正在写入图并重建位置索引、CH/Core 等预处理");
+        status.setSourceVersionId(sourceVersionId);
         status.setStartedAt(Instant.now().toString());
         return status;
+    }
+
+    void validateSourceContents(BuildSourcePlan sourcePlan) {
+        BuildSourcePlan candidate = normalize(sourcePlan);
+        UnifiedRoadSourceReader reader = new UnifiedRoadSourceReader();
+        List<BuildDataSourceProperties> nativeOsmSources =
+                findNativeOsmSources(candidate.getSources());
+        List<String> errors = new ArrayList<>();
+        for (BuildDataSourceProperties source : candidate.getSources()) {
+            if (!source.isEnabled()) {
+                continue;
+            }
+            String sourceName = source.getName() == null || source.getName().isBlank()
+                    ? source.getFile() : source.getName();
+            try {
+                if (nativeOsmSources.contains(source)) {
+                    validateNativeOsmSource(source);
+                    continue;
+                }
+                RoadSourceData data = reader.read(toImporterConfig(source));
+                RoadSourceStats stats = data.stats();
+                if (stats.segmentCount() == 0) {
+                    errors.add(sourceName + ": 没有可导入的线状道路几何");
+                }
+                if (stats.invalidCoordinateCount() > 0) {
+                    errors.add(sourceName + ": 包含 " + stats.invalidCoordinateCount() + " 个非法坐标");
+                }
+            } catch (IOException | RuntimeException e) {
+                errors.add(sourceName + ": " + (e.getMessage() == null
+                        ? e.getClass().getSimpleName() : e.getMessage()));
+            }
+        }
+        if (!errors.isEmpty()) {
+            throw new IllegalArgumentException("建图前来源解析失败: " + String.join("；", errors));
+        }
+        LOGGER.info("建图前来源校验通过: profiles=" + candidate.getProfiles()
+                + ", sources=" + candidate.getSources().size());
+    }
+
+    private void validateNativeOsmSource(BuildDataSourceProperties source) throws IOException {
+        Path file = absolutePath(source.getFile());
+        OSMInputFile input = new OSMInputFile(file.toFile());
+        try (input) {
+            input.open();
+            ReaderElement first = input.getNext();
+            if (first == null) {
+                throw new IOException("OSM 文件为空，未找到可解析元素");
+            }
+        } catch (XMLStreamException | RuntimeException e) {
+            throw new IOException("无法解析 OSM 文件: " + file, e);
+        }
+    }
+
+    private String calculateSourceVersionId(BuildSourcePlan sourcePlan) {
+        BuildSourcePlan snapshot = normalize(sourcePlan);
+        Map<String, Object> content = new LinkedHashMap<>();
+        content.put("version", snapshot.getVersion());
+        content.put("profiles", snapshot.getProfiles());
+        try {
+            JsonNode sourceFingerprint = MAPPER.valueToTree(snapshot.getSources());
+            for (int index = 0; index < snapshot.getSources().size(); index++) {
+                if (sourceFingerprint.get(index) instanceof ObjectNode sourceNode) {
+                    sourceNode.remove(List.of("id", "name"));
+                    sourceNode.set("file_fingerprint",
+                            MAPPER.valueToTree(fileFingerprint(snapshot.getSources().get(index).getFile())));
+                    sourceNode.set("nodes_file_fingerprint",
+                            MAPPER.valueToTree(fileFingerprint(snapshot.getSources().get(index).getNodesFile())));
+                    sourceNode.set("turn_restrictions_file_fingerprint",
+                            MAPPER.valueToTree(fileFingerprint(
+                                    snapshot.getSources().get(index).getTurnRestrictionsFile())));
+                }
+            }
+            content.put("sources", sourceFingerprint);
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            String hash = HexFormat.of().formatHex(
+                    digest.digest(MAPPER.writeValueAsBytes(content)));
+            return "bsv-" + hash.substring(0, 20);
+        } catch (NoSuchAlgorithmException | IOException e) {
+            throw new IllegalStateException("无法生成建图来源版本 ID", e);
+        }
+    }
+
+    private Map<String, Object> fileFingerprint(String rawPath) throws IOException {
+        Map<String, Object> fingerprint = new LinkedHashMap<>();
+        if (rawPath == null || rawPath.isBlank()) {
+            fingerprint.put("present", false);
+            return fingerprint;
+        }
+        Path path = absolutePath(rawPath);
+        boolean present = Files.isRegularFile(path);
+        fingerprint.put("present", present);
+        if (present) {
+            fingerprint.put("size", Files.size(path));
+            fingerprint.put("modified_at", Files.getLastModifiedTime(path).toMillis());
+        }
+        return fingerprint;
     }
 
     private void applyPlan(BuildSourcePlan saved) {
@@ -524,16 +867,19 @@ public class BuildSourceService {
             }
         });
 
-        BuildDataSourceProperties nativeOsmSource = findNativeOsmSource(saved.getSources());
-        Path nativeOsmFile = nativeOsmSource == null
-                ? null : absolutePath(nativeOsmSource.getFile());
-        if (nativeOsmFile != null) {
-            LOGGER.info("OSM 基础路网将使用 GraphHopper 原生流式导入: " + nativeOsmFile);
+        List<BuildDataSourceProperties> nativeOsmSources =
+                findNativeOsmSources(saved.getSources());
+        List<Path> nativeOsmFiles = nativeOsmSources.stream()
+                .map(source -> absolutePath(source.getFile()))
+                .toList();
+        Path nativeOsmFile = nativeOsmFiles.isEmpty() ? null : nativeOsmFiles.get(0);
+        if (!nativeOsmFiles.isEmpty()) {
+            LOGGER.info("OSM 基础路网将使用 GraphHopper 原生流式导入: " + nativeOsmFiles);
         }
 
         List<CustomRoadSourceProperties> buildSources = saved.getSources().stream()
                 .filter(BuildDataSourceProperties::isEnabled)
-                .filter(source -> source != nativeOsmSource)
+                .filter(source -> !nativeOsmSources.contains(source))
                 .map(this::toCustomRoadSource)
                 .toList();
 
@@ -554,6 +900,9 @@ public class BuildSourceService {
                 profile.setBuild(build);
             }
             build.setSourceFile(nativeOsmFile);
+            build.setAdditionalSourceFiles(nativeOsmFiles.size() <= 1
+                    ? new ArrayList<>()
+                    : new ArrayList<>(nativeOsmFiles.subList(1, nativeOsmFiles.size())));
             if (buildSources.isEmpty() && nativeOsmFile == null) {
                 build.setCustomRoads(null);
             } else {
@@ -566,15 +915,15 @@ public class BuildSourceService {
         }
     }
 
-    private BuildDataSourceProperties findNativeOsmSource(List<BuildDataSourceProperties> sources) {
+    private List<BuildDataSourceProperties> findNativeOsmSources(
+            List<BuildDataSourceProperties> sources) {
         return sources.stream()
                 .filter(BuildDataSourceProperties::isEnabled)
                 .filter(source -> RoadSourceFormat.OSM.equals(source.getFormat()))
                 .filter(source -> "add".equals(normalizeChoice(source.getMode(), "add")))
                 .filter(source -> source.getTurnRestrictionsFile() == null
                         || source.getTurnRestrictionsFile().isBlank())
-                .findFirst()
-                .orElse(null);
+                .toList();
     }
 
     private CustomRoadSourceProperties toCustomRoadSource(BuildDataSourceProperties source) {
@@ -855,6 +1204,7 @@ public class BuildSourceService {
         ManagedBuildDataSource managed = new ManagedBuildDataSource();
         managed.setId(UUID.randomUUID().toString());
         managed.setName(managedSourceName(completedPlan));
+        managed.setSourceVersionId(completedPlan.getSourceVersionId());
         managed.setCreatedAt(Instant.now().toString());
         managed.setProfiles(new ArrayList<>(completedPlan.getProfiles()));
         managed.setSources(new ArrayList<>(completedPlan.getSources().stream()
@@ -901,6 +1251,19 @@ public class BuildSourceService {
             LOGGER.warn("读取数据源管理记录失败: " + managedSourcesFile, e);
             return new ArrayList<>();
         }
+    }
+
+    private boolean deduplicateManagedSources() {
+        Set<String> seen = new HashSet<>();
+        return managedSources.removeIf(source -> !seen.add(managedAttemptKey(source)));
+    }
+
+    private String managedAttemptKey(ManagedBuildDataSource source) {
+        String startedAt = Objects.toString(source.getStartedAt(), "");
+        if (startedAt.isBlank()) {
+            return "id:" + Objects.toString(source.getId(), "");
+        }
+        return "build:" + Objects.toString(source.getSourceVersionId(), "") + ":" + startedAt;
     }
 
     private void persistManagedSources() {

@@ -7,7 +7,9 @@ import lombok.Getter;
 import lombok.Setter;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 import static java.util.Optional.ofNullable;
@@ -17,6 +19,8 @@ import static java.util.Optional.ofNullable;
 public class BuildProperties {
     @JsonIgnore
     private Path sourceFile;
+    @JsonIgnore
+    private List<Path> additionalSourceFiles = new ArrayList<>();
     @JsonProperty("elevation")
     private Boolean elevation;
     @JsonProperty("elevation_smoothing")
@@ -78,6 +82,11 @@ public class BuildProperties {
         }
         // 修正路径
         sourceFile = ofNullable(sourceFile).orElse(other.sourceFile);
+        if (additionalSourceFiles == null || additionalSourceFiles.isEmpty()) {
+            additionalSourceFiles = other.additionalSourceFiles == null
+                    ? new ArrayList<>()
+                    : new ArrayList<>(other.additionalSourceFiles);
+        }
         gtfsFile = ofNullable(gtfsFile).orElse(other.gtfsFile);
         if (gtfsFile != null) {
             gtfsFile = gtfsFile.toAbsolutePath();
