@@ -164,28 +164,6 @@
   .brand-copy { display: grid; gap: 1px; }
   .brand-copy strong { font-size: 15px; font-weight: 680; }
   .brand-copy span { color: #98a2b3; font-size: 11px; }
-  .network-control {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-width: 0;
-  }
-  .network-control label {
-    color: #98a2b3;
-    font-size: 11px;
-    text-transform: uppercase;
-    letter-spacing: .08em;
-  }
-  .network-select {
-    height: 36px;
-    min-width: 210px;
-    max-width: 330px;
-    border: 1px solid #344054;
-    border-radius: 6px;
-    padding: 0 32px 0 10px;
-    background: #182235;
-    color: #f2f4f7;
-  }
   .topbar .icon-button { color: #cbd5e1; }
   .topbar .icon-button:hover { background: #273246; color: #fff; }
   .top-spacer { flex: 1; }
@@ -1285,8 +1263,6 @@
     }
     .brand { min-width: 0; }
     .brand-copy span { display: none; }
-    .network-control { flex: 1; min-width: 250px; }
-    .network-select { flex: 1; max-width: none; min-width: 0; }
     .active-summary { order: 4; width: 100%; }
     .workspace { grid-template-columns: 1fr; }
     .control-panel { min-height: auto; border-right: 0; }
@@ -1310,8 +1286,6 @@
     .topbar { padding: 9px 12px; }
     .brand-mark { width: 31px; height: 31px; }
     .brand-copy strong { font-size: 14px; }
-    .network-control label { display: none; }
-    .network-select { height: 34px; }
     .top-link span { display: none; }
     .top-link { width: 34px; padding: 0; justify-content: center; }
     .active-version-label { max-width: 140px; }
@@ -1341,14 +1315,6 @@
         <strong>路网管理</strong>
         <span>Geovis Route</span>
       </div>
-    </div>
-
-    <div class="network-control">
-      <label for="network-select">路网</label>
-      <select id="network-select" class="network-select" aria-label="选择路网"></select>
-      <button id="new-network" class="icon-button" type="button" data-tooltip="新建路网" aria-label="新建路网">
-        <i data-lucide="folder-plus"></i>
-      </button>
     </div>
 
     <div class="top-spacer"></div>
@@ -1581,22 +1547,6 @@
 </div>
 <div id="toast-stack" class="toast-stack"></div>
 
-<dialog id="network-dialog">
-  <div class="dialog-head">
-    <div class="dialog-icon"><i data-lucide="folder-plus"></i></div>
-    <h2>新建路网</h2>
-  </div>
-  <div class="dialog-body">
-    路网 ID 将用于版本目录和建图配置。
-    <input id="network-name-input" type="text" maxlength="128" placeholder="例如：driving-hgv-yard"
-           pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,127}" />
-  </div>
-  <div class="dialog-actions">
-    <button id="network-cancel" class="secondary-button" type="button">取消</button>
-    <button id="network-confirm" class="primary-button" type="button">创建路网</button>
-  </div>
-</dialog>
-
 <dialog id="confirm-dialog">
   <div class="dialog-head">
     <div class="dialog-icon"><i data-lucide="git-branch"></i></div>
@@ -1644,7 +1594,6 @@ const OVERLAY_FIELDS = [
 ];
 
 const state = {
-  networks: [],
   networkId: localStorage.getItem(NETWORK_STORAGE_KEY) || 'driving-hgv',
   versions: [],
   active: null,
@@ -1669,8 +1618,6 @@ const state = {
 };
 
 const els = {
-  networkSelect: document.getElementById('network-select'),
-  networkCaption: document.getElementById('network-caption'),
   activeSummary: document.getElementById('active-summary'),
   activeBanner: document.getElementById('active-banner'),
   activeVersionId: document.getElementById('active-version-id'),
@@ -1704,8 +1651,6 @@ const els = {
   busy: document.getElementById('busy'),
   busyText: document.getElementById('busy-text'),
   toastStack: document.getElementById('toast-stack'),
-  networkDialog: document.getElementById('network-dialog'),
-  networkNameInput: document.getElementById('network-name-input'),
   confirmDialog: document.getElementById('confirm-dialog'),
   confirmTitle: document.getElementById('confirm-title'),
   confirmMessage: document.getElementById('confirm-message'),
@@ -1821,9 +1766,10 @@ function newSource() {
     key: `source-${state.sourceSequence}`,
     file: null,
     mode: 'add',
+    existingRoadStrategy: 'append',
     snapRadius: 25,
     matchTolerance: 20,
-    matchStrategy: 'stable_id_then_geometry',
+    matchStrategy: 'geometry',
     stableIdColumn: '',
     minMatchCoverage: 0.8,
     onUnmatched: 'warn',
@@ -1887,6 +1833,75 @@ function renderSources() {
                        value="${escapeHtml(source.tags)}" />
               </div>
             </div>
+            <div class="source-field">
+              <label>重复道路处理</label>
+              <select data-source-field="existingRoadStrategy" data-source-key="${source.key}">
+                <option value="append" ${source.existingRoadStrategy !== 'overlay' ? 'selected' : ''}>
+                  新增平行道路
+                </option>
+                <option value="overlay" ${source.existingRoadStrategy === 'overlay' ? 'selected' : ''}>
+                  更新已有道路属性
+                </option>
+              </select>
+            </div>
+            ${source.existingRoadStrategy === 'overlay' ? `
+              <div class="source-grid">
+                <div class="source-field">
+                  <label>匹配容差（米）</label>
+                  <input type="number" min="0.1" max="200" step="0.1"
+                         data-source-field="matchTolerance" data-source-key="${source.key}"
+                         value="${escapeHtml(source.matchTolerance)}" />
+                </div>
+                <div class="source-field">
+                  <label>匹配方式</label>
+                  <select data-source-field="matchStrategy" data-source-key="${source.key}">
+                    <option value="stable_id_then_geometry"
+                            ${source.matchStrategy !== 'geometry' ? 'selected' : ''}>稳定 ID 优先</option>
+                    <option value="geometry" ${source.matchStrategy === 'geometry' ? 'selected' : ''}>仅几何</option>
+                  </select>
+                </div>
+              </div>
+              <div class="source-grid">
+                <div class="source-field">
+                  <label>稳定 ID 列</label>
+                  <input type="text" data-source-field="stableIdColumn" data-source-key="${source.key}"
+                         value="${escapeHtml(source.stableIdColumn)}" placeholder="road_id" />
+                </div>
+                <div class="source-field">
+                  <label>最低覆盖率</label>
+                  <input type="number" min="0" max="1" step="0.05"
+                         data-source-field="minMatchCoverage" data-source-key="${source.key}"
+                         value="${escapeHtml(source.minMatchCoverage)}" />
+                </div>
+              </div>
+              <div class="source-grid">
+                <div class="source-field">
+                  <label>多匹配策略</label>
+                  <select data-source-field="onAmbiguous" data-source-key="${source.key}">
+                    <option value="all" ${source.onAmbiguous === 'all' ? 'selected' : ''}>全部覆盖</option>
+                    <option value="best" ${source.onAmbiguous === 'best' ? 'selected' : ''}>最优边</option>
+                    <option value="error" ${source.onAmbiguous === 'error' ? 'selected' : ''}>阻止建图</option>
+                  </select>
+                </div>
+                <div class="source-field">
+                  <label>缺失值策略</label>
+                  <select data-source-field="missingValuePolicy" data-source-key="${source.key}">
+                    <option value="keep" ${source.missingValuePolicy !== 'clear' ? 'selected' : ''}>保留原值</option>
+                    <option value="clear" ${source.missingValuePolicy === 'clear' ? 'selected' : ''}>显式清除</option>
+                  </select>
+                </div>
+              </div>
+              <div class="source-field">
+                <label>覆盖字段</label>
+                ${renderOverlayTagPicker('source', source.key, source.overlayTags)}
+              </div>
+              <div class="source-field">
+                <label>属性名映射</label>
+                <input type="text" data-source-field="propertyMapping" data-source-key="${source.key}"
+                       value="${escapeHtml(source.propertyMapping)}" placeholder="限高=maxheight,限重=maxweight" />
+              </div>
+              <div class="source-note">稳定 ID 或几何命中已有道路时覆盖指定字段；未命中时作为新道路加入。</div>
+            ` : ''}
           ` : `
             <div class="source-grid">
               <div class="source-field">
@@ -2029,13 +2044,14 @@ function newBuildSource(format = 'geopackage') {
     longitude_column: '',
     latitude_column: '',
     mode: 'add',
+    existing_road_strategy: 'append',
     enabled: true,
     snap_radius: 25,
     endpoint_snap_tolerance: 1,
     intersection_tolerance: 1,
     split_intersections: true,
     match_tolerance: 10,
-    match_strategy: 'stable_id_then_geometry',
+    match_strategy: 'geometry',
     stable_id_column: '',
     min_match_coverage: 0.8,
     on_unmatched: 'warn',
@@ -2075,6 +2091,7 @@ function normalizeBuildSource(source) {
     id: source?.id || source?.key || base.id,
     format,
     mode: source?.mode || base.mode,
+    existing_road_strategy: source?.existing_road_strategy || base.existing_road_strategy,
     enabled: source?.enabled !== false,
     overlay_tags: normalizeOverlayTags(source?.overlay_tags ?? base.overlay_tags),
     match_strategy: source?.match_strategy || base.match_strategy,
@@ -2094,7 +2111,8 @@ function buildSourceMergeKey(source) {
     normalizePath(source.turn_restrictions_file),
     source.format || '',
     source.layer || '',
-    source.mode || 'add'
+    source.mode || 'add',
+    source.existing_road_strategy || 'append'
   ].join('|');
 }
 
@@ -2199,10 +2217,6 @@ function renderBuildSources() {
     const nodesFileName = source.nodes_file ? source.nodes_file.split(/[\\/]/).pop() : '';
     const restrictionsFileName = source.turn_restrictions_file
       ? source.turn_restrictions_file.split(/[\\/]/).pop() : '';
-    const tagText = Object.entries(source.tags || {})
-      .map(([name, value]) => `${name}=${value}`).join(',');
-    const mappingText = Object.entries(source.property_mapping || {})
-      .map(([name, value]) => `${name}=${value}`).join(',');
     return `
       <article class="build-source ${source.enabled === false ? 'disabled' : ''}" data-build-source="${key}">
         <div class="build-source-head">
@@ -2351,6 +2365,72 @@ function renderBuildSources() {
                      value="${escapeHtml(source.mode === 'overlay' ? source.match_tolerance : source.snap_radius)}" />
             </div>
           </div>
+          ${source.mode !== 'overlay' ? `
+            <div class="build-source-grid">
+              <div class="source-field">
+                <label>重复道路处理</label>
+                <select data-build-field="existing_road_strategy" data-build-key="${key}">
+                  <option value="append"
+                          ${source.existing_road_strategy !== 'overlay' ? 'selected' : ''}>新增平行道路</option>
+                  <option value="overlay"
+                          ${source.existing_road_strategy === 'overlay' ? 'selected' : ''}>更新已有道路属性</option>
+                </select>
+              </div>
+            </div>
+            ${source.existing_road_strategy === 'overlay' ? `
+              <div class="build-source-grid">
+                <div class="source-field">
+                  <label>匹配容差（米）</label>
+                  <input type="number" min="0.1" step="0.1"
+                         data-build-field="match_tolerance" data-build-key="${key}"
+                         value="${escapeHtml(source.match_tolerance)}" />
+                </div>
+                <div class="source-field">
+                  <label>匹配方式</label>
+                  <select data-build-field="match_strategy" data-build-key="${key}">
+                    <option value="stable_id_then_geometry"
+                            ${source.match_strategy !== 'geometry' ? 'selected' : ''}>稳定 ID 优先</option>
+                    <option value="geometry" ${source.match_strategy === 'geometry' ? 'selected' : ''}>仅几何</option>
+                  </select>
+                </div>
+              </div>
+              <div class="build-source-grid">
+                <div class="source-field">
+                  <label>稳定 ID 列</label>
+                  <input type="text" data-build-field="stable_id_column" data-build-key="${key}"
+                         value="${escapeHtml(source.stable_id_column)}" placeholder="road_id" />
+                </div>
+                <div class="source-field">
+                  <label>最低覆盖率（0-1）</label>
+                  <input type="number" min="0" max="1" step="0.05"
+                         data-build-field="min_match_coverage" data-build-key="${key}"
+                         value="${escapeHtml(source.min_match_coverage)}" />
+                </div>
+              </div>
+              <div class="build-source-grid">
+                <div class="source-field">
+                  <label>多匹配策略</label>
+                  <select data-build-field="on_ambiguous" data-build-key="${key}">
+                    <option value="all" ${source.on_ambiguous === 'all' ? 'selected' : ''}>全部覆盖</option>
+                    <option value="best" ${source.on_ambiguous === 'best' ? 'selected' : ''}>最优边</option>
+                    <option value="error" ${source.on_ambiguous === 'error' ? 'selected' : ''}>阻止建图</option>
+                  </select>
+                </div>
+                <div class="source-field">
+                  <label>缺失值策略</label>
+                  <select data-build-field="missing_value_policy" data-build-key="${key}">
+                    <option value="keep" ${source.missing_value_policy !== 'clear' ? 'selected' : ''}>保留原值</option>
+                    <option value="clear" ${source.missing_value_policy === 'clear' ? 'selected' : ''}>显式清除</option>
+                  </select>
+                </div>
+              </div>
+              <div class="source-field">
+                <label>覆盖字段</label>
+                ${renderOverlayTagPicker('build', key, source.overlay_tags)}
+              </div>
+              <div class="source-note">稳定 ID 或几何命中已有道路时覆盖指定字段；未命中时作为新道路加入。</div>
+            ` : ''}
+          ` : ''}
           ${source.mode === 'overlay' ? `
             <div class="build-source-grid">
               <div class="source-field">
@@ -2416,46 +2496,6 @@ function renderBuildSources() {
                      data-build-key="${key}" value="${escapeHtml(source.intersection_tolerance)}" />
             </div>
           </div>
-          <details class="advanced-source">
-            <summary>字段与标签映射</summary>
-            <div class="build-source-grid">
-              <div class="source-field">
-                <label>道路等级列</label>
-                <input type="text" data-build-field="road_class_column" data-build-key="${key}"
-                       value="${escapeHtml(source.road_class_column)}" placeholder="road_class" />
-              </div>
-              <div class="source-field">
-                <label>速度列</label>
-                <input type="text" data-build-field="speed_column" data-build-key="${key}"
-                       value="${escapeHtml(source.speed_column)}" placeholder="speed_kph" />
-              </div>
-              <div class="source-field">
-                <label>单双向列</label>
-                <input type="text" data-build-field="direction_column" data-build-key="${key}"
-                       value="${escapeHtml(source.direction_column)}" placeholder="direction" />
-              </div>
-              <div class="source-field">
-                <label>通行权限列</label>
-                <input type="text" data-build-field="access_column" data-build-key="${key}"
-                       value="${escapeHtml(source.access_column)}" placeholder="access" />
-              </div>
-              <div class="source-field">
-                <label>名称列</label>
-                <input type="text" data-build-field="name_column" data-build-key="${key}"
-                       value="${escapeHtml(source.name_column)}" placeholder="name" />
-              </div>
-            </div>
-            <div class="source-field">
-              <label>默认 OSM 标签</label>
-              <input type="text" data-build-map="tags" data-build-key="${key}"
-                     value="${escapeHtml(tagText)}" placeholder="highway=residential,access=yes" />
-            </div>
-            <div class="source-field">
-              <label>属性名映射</label>
-              <input type="text" data-build-map="property_mapping" data-build-key="${key}"
-                     value="${escapeHtml(mappingText)}" placeholder="road_type=highway,bike_access=bicycle" />
-            </div>
-          </details>
         </div>
       </article>
     `;
@@ -2734,7 +2774,6 @@ function startBuildPolling() {
           toast(`路由图重建完成，完整数据源清单已保留${version ? `（${shortVersion(version)}）` : ''}`,
             'success');
           await loadBuildState();
-          await loadNetworks();
           await loadNetwork();
         } else if (state.buildStatus?.state === 'FAILED') {
           toast(`建图失败：${state.buildStatus.message}`, 'error');
@@ -3043,18 +3082,6 @@ function fitPreview() {
   });
 }
 
-function renderNetworkSelect() {
-  const available = [...state.networks];
-  if (state.networkId && !available.includes(state.networkId)) {
-    available.unshift(state.networkId);
-  }
-  els.networkSelect.innerHTML = available
-    .map(id => `<option value="${escapeHtml(id)}">${escapeHtml(id)}</option>`).join('')
-    + '<option value="__new__">＋ 新建路网</option>';
-  els.networkSelect.value = state.networkId;
-  els.networkCaption.textContent = state.networkId;
-}
-
 function renderActiveSummary() {
   if (!state.active) {
     els.activeSummary.innerHTML = '<span class="status-dot"></span><span>无激活版本</span>';
@@ -3273,13 +3300,6 @@ function switchPane(pane) {
   }
 }
 
-async function loadNetworks() {
-  const data = await api('/road-networks');
-  state.networks = data.networks || [];
-  if (state.networkId === '__new__') state.networkId = 'driving-hgv';
-  renderNetworkSelect();
-}
-
 async function loadNetwork(selectVersionId = null) {
   setBusy(true, '读取路网版本');
   try {
@@ -3324,7 +3344,9 @@ function validateMetadata() {
       throw new Error(`文件名重复：${source.file.name}`);
     }
     names.add(source.file.name);
-    if (source.mode === 'overlay') {
+    const overwriteExisting = source.mode === 'overlay'
+      || (source.mode === 'add' && source.existingRoadStrategy === 'overlay');
+    if (overwriteExisting) {
       if (!normalizeOverlayTags(source.overlayTags).length) {
         throw new Error(`${source.file.name} 未选择任何覆盖字段`);
       }
@@ -3353,12 +3375,15 @@ async function createVersion() {
           mode: source.mode
         };
         if (source.mode === 'add') {
+          item.existing_road_strategy = source.existingRoadStrategy || 'append';
           item.snap_radius = Number(source.snapRadius || 0);
           const tags = parseTagText(source.tags);
           if (Object.keys(tags).length) item.tags = tags;
-        } else {
+        }
+        if (source.mode === 'overlay'
+            || (source.mode === 'add' && source.existingRoadStrategy === 'overlay')) {
           item.match_tolerance = Number(source.matchTolerance || 20);
-          item.match_strategy = source.matchStrategy || 'stable_id_then_geometry';
+          item.match_strategy = source.matchStrategy || 'geometry';
           item.stable_id_column = source.stableIdColumn || '';
           item.min_match_coverage = Number(source.minMatchCoverage || 0);
           item.on_unmatched = source.onUnmatched || 'warn';
@@ -3387,7 +3412,6 @@ async function createVersion() {
     state.sources = [newSource()];
     els.versionDescription.value = '';
     renderSources();
-    await loadNetworks();
     await loadNetwork(created.version_id);
     switchPane('build');
     if (created.status === 'READY') {
@@ -3477,63 +3501,12 @@ async function performAction(action, versionId) {
   }
 }
 
-function openNetworkDialog() {
-  els.networkNameInput.value = '';
-  els.networkDialog.showModal();
-  window.setTimeout(() => els.networkNameInput.focus(), 30);
-}
-
-function createNetwork() {
-  const id = els.networkNameInput.value.trim();
-  if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(id)) {
-    toast('路网 ID 只能包含字母、数字、点、下划线和连字符', 'error');
-    return;
-  }
-  state.networkId = id;
-  state.networks = Array.from(new Set([...state.networks, id])).sort();
-  renderNetworkSelect();
-  els.networkDialog.close();
-  state.selected = null;
-  state.versions = [];
-  state.active = null;
-  renderActiveSummary();
-  renderVersionList();
-  renderInspector();
-  clearPreview();
-  switchPane('build');
-  toast(`已切换到新路网：${id}`, 'success');
-}
-
 document.querySelectorAll('.panel-tab').forEach(button => {
   button.addEventListener('click', () => switchPane(button.dataset.pane));
 });
 
-els.networkSelect.addEventListener('change', async () => {
-  if (els.networkSelect.value === '__new__') {
-    els.networkSelect.value = state.networkId;
-    openNetworkDialog();
-    return;
-  }
-  state.networkId = els.networkSelect.value;
-  state.selected = null;
-  els.networkCaption.textContent = state.networkId;
-  try {
-    await loadNetwork();
-  } catch (error) {
-    toast(error.message || String(error), 'error');
-  }
-});
-
-document.getElementById('new-network').addEventListener('click', openNetworkDialog);
-document.getElementById('network-cancel').addEventListener('click', () => els.networkDialog.close());
-document.getElementById('network-confirm').addEventListener('click', createNetwork);
-els.networkNameInput.addEventListener('keydown', event => {
-  if (event.key === 'Enter') createNetwork();
-});
-
 document.getElementById('refresh').addEventListener('click', async () => {
   try {
-    await loadNetworks();
     await loadNetwork();
     await loadBuildState();
     toast('已刷新', 'success');
@@ -3627,6 +3600,8 @@ els.buildSources.addEventListener('change', event => {
     if (field.dataset.buildField === 'format') {
       source.format = field.value;
       renderBuildSources();
+    } else if (field.dataset.buildField === 'existing_road_strategy') {
+      renderBuildSources();
     }
     markBuildPlanDirty();
   }
@@ -3678,14 +3653,6 @@ els.buildSources.addEventListener('input', event => {
       }
     }
     return;
-  }
-  const mapped = event.target.closest('[data-build-map]');
-  if (mapped) {
-    const source = state.buildSources.find(item => buildSourceKey(item) === mapped.dataset.buildKey);
-    if (source) {
-      source[mapped.dataset.buildMap] = parseTagText(mapped.value);
-      markBuildPlanDirty();
-    }
   }
 });
 
@@ -3764,7 +3731,10 @@ els.sources.addEventListener('change', event => {
   const field = event.target.closest('[data-source-field]');
   if (field) {
     const source = state.sources.find(item => item.key === field.dataset.sourceKey);
-    if (source) source[field.dataset.sourceField] = field.value;
+    if (source) {
+      source[field.dataset.sourceField] = field.value;
+      if (field.dataset.sourceField === 'existingRoadStrategy') renderSources();
+    }
   }
 });
 
@@ -3834,7 +3804,6 @@ async function init() {
   initMap();
   refreshIcons();
   try {
-    await loadNetworks();
     await loadNetwork();
     await loadBuildState();
   } catch (error) {

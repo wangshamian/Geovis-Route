@@ -317,6 +317,7 @@ public class BuildSourceService {
             preview.put("sourceId", source.getId());
             preview.put("name", source.getName());
             preview.put("mode", source.getMode());
+            preview.put("existingRoadStrategy", source.getExistingRoadStrategy());
             preview.put("format", source.getFormat());
 
             if (nativeOsmSources.contains(source)) {
@@ -353,7 +354,7 @@ public class BuildSourceService {
                         source.getId(), "来源预检失败: " + e.getMessage()));
             }
 
-            if (data != null && "overlay".equals(source.getMode())
+            if (data != null && updatesExistingRoad(source)
                     && RoutingProfileManagerStatus.isReady()) {
                 List<Map<String, Object>> profilePreviews = new ArrayList<>();
                 for (String profileName : candidate.getProfiles()) {
@@ -589,6 +590,7 @@ public class BuildSourceService {
         config.setLongitudeColumn(source.getLongitudeColumn());
         config.setLatitudeColumn(source.getLatitudeColumn());
         config.setMode(source.getMode());
+        config.setExistingRoadStrategy(source.getExistingRoadStrategy());
         config.setSnapRadius(source.getSnapRadius());
         config.setEndpointSnapTolerance(source.getEndpointSnapTolerance());
         config.setIntersectionTolerance(source.getIntersectionTolerance());
@@ -921,6 +923,7 @@ public class BuildSourceService {
                 .filter(BuildDataSourceProperties::isEnabled)
                 .filter(source -> RoadSourceFormat.OSM.equals(source.getFormat()))
                 .filter(source -> "add".equals(normalizeChoice(source.getMode(), "add")))
+                .filter(source -> !updatesExistingRoad(source))
                 .filter(source -> source.getTurnRestrictionsFile() == null
                         || source.getTurnRestrictionsFile().isBlank())
                 .toList();
@@ -945,6 +948,7 @@ public class BuildSourceService {
         config.setLongitudeColumn(source.getLongitudeColumn());
         config.setLatitudeColumn(source.getLatitudeColumn());
         config.setMode(source.getMode());
+        config.setExistingRoadStrategy(source.getExistingRoadStrategy());
         config.setSnapRadius(source.getSnapRadius());
         config.setEndpointSnapTolerance(source.getEndpointSnapTolerance());
         config.setIntersectionTolerance(source.getIntersectionTolerance());
@@ -1025,7 +1029,12 @@ public class BuildSourceService {
                     source.getId(), "mode 只支持 add 或 overlay，当前值: " + source.getMode()));
             return;
         }
-        if (!"overlay".equals(mode)) {
+        String existingRoadStrategy = normalizeChoice(source.getExistingRoadStrategy(), "append");
+        if (!List.of("append", "overlay").contains(existingRoadStrategy)) {
+            errors.add(new BuildSourceValidation.Issue(
+                    source.getId(), "existing_road_strategy 只支持 append 或 overlay"));
+        }
+        if (!updatesExistingRoad(source)) {
             return;
         }
         String strategy = normalizeChoice(source.getMatchStrategy(), "geometry");
@@ -1066,6 +1075,14 @@ public class BuildSourceService {
         }
     }
 
+    private boolean updatesExistingRoad(BuildDataSourceProperties source) {
+        String mode = normalizeChoice(source.getMode(), "add");
+        String existingRoadStrategy =
+                normalizeChoice(source.getExistingRoadStrategy(), "append");
+        return "overlay".equals(mode)
+                || ("add".equals(mode) && "overlay".equals(existingRoadStrategy));
+    }
+
     private BuildSourcePlan normalize(BuildSourcePlan incoming) {
         BuildSourcePlan candidate = incoming == null ? new BuildSourcePlan() : incoming.copy();
         if (candidate.getProfiles() == null) {
@@ -1093,6 +1110,8 @@ public class BuildSourceService {
                 source.setFormat(normalizeFormat(source.getFormat()));
             }
             source.setMode(normalizeChoice(source.getMode(), "add"));
+            source.setExistingRoadStrategy(
+                    normalizeChoice(source.getExistingRoadStrategy(), "append"));
             source.setMatchStrategy(normalizeChoice(source.getMatchStrategy(), "geometry"));
             source.setOnUnmatched(normalizeChoice(source.getOnUnmatched(), "warn"));
             source.setOnAmbiguous(normalizeChoice(source.getOnAmbiguous(), "all"));

@@ -243,6 +243,45 @@ class BuildSourceServiceTest {
     }
 
     @Test
+    void shouldApplyAddConflictOverwriteSettingsToEngineConfiguration(@TempDir Path tempDir) throws Exception {
+        Path roads = tempDir.resolve("duplicate-roads.geojson");
+        Files.writeString(roads, """
+                {"type":"FeatureCollection","features":[]}
+                """);
+        EngineProperties engineProperties = engineProperties();
+        BuildSourceService service = new BuildSourceService(
+                engineProperties, null, tempDir.resolve("build-sources").toString());
+        service.initialize();
+
+        BuildDataSourceProperties source = source(
+                "add-conflict", "geojson", roads, null, null);
+        source.setMode("add");
+        source.setExistingRoadStrategy("overlay");
+        source.setMatchTolerance(12d);
+        source.setMatchStrategy("stable_id_then_geometry");
+        source.setStableIdColumn("road_id");
+        source.setMinMatchCoverage(0.75d);
+        source.setOnAmbiguous("all");
+        source.setMissingValuePolicy("keep");
+        source.setOverlayTags(List.of("maxheight", "maxweight"));
+
+        BuildSourcePlan plan = new BuildSourcePlan();
+        plan.setProfiles(List.of("driving-car"));
+        plan.setSources(List.of(source));
+        service.savePlan(plan);
+        service.applySavedPlanAtStartup();
+
+        CustomRoadSourceProperties applied = engineProperties.getProfiles()
+                .get("driving-car").getBuild().getCustomRoads().getSources().get(0);
+        assertThat(applied.getMode()).isEqualTo("add");
+        assertThat(applied.getExistingRoadStrategy()).isEqualTo("overlay");
+        assertThat(applied.getMatchTolerance()).isEqualTo(12d);
+        assertThat(applied.getMatchStrategy()).isEqualTo("stable_id_then_geometry");
+        assertThat(applied.getMinMatchCoverage()).isEqualTo(0.75d);
+        assertThat(applied.getOverlayTags()).containsExactly("maxheight", "maxweight");
+    }
+
+    @Test
     void shouldAllowOsmOverlayMode(@TempDir Path tempDir) throws Exception {
         Path osm = tempDir.resolve("overlay.osm");
         Files.writeString(osm, """

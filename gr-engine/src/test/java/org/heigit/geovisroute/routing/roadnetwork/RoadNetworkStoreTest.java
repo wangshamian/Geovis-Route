@@ -116,6 +116,30 @@ class RoadNetworkStoreTest {
     }
 
     @Test
+    void shouldPersistAddConflictStrategy(@TempDir Path tempDir) throws Exception {
+        Path source = writeRoad(tempDir.resolve("roads.geojson"), 120.1, 23.1, 120.2, 23.2);
+        CustomRoadSourceProperties sourceProperties = new CustomRoadSourceProperties();
+        sourceProperties.setFile(source.toString());
+        sourceProperties.setMode("add");
+        sourceProperties.setExistingRoadStrategy("overlay");
+        sourceProperties.setMatchStrategy("stable_id_then_geometry");
+        sourceProperties.setOverlayTags(List.of("maxheight"));
+
+        RoadNetworkVersionRequest request = new RoadNetworkVersionRequest();
+        request.setSources(List.of(sourceProperties));
+        RoadNetworkStore store = new RoadNetworkStore(tempDir.resolve("store"));
+        RoadNetworkVersion version = store.createVersion("add-conflict", request);
+
+        assertThat(version.getSources().get(0).getExistingRoadStrategy()).isEqualTo("overlay");
+
+        store.publishVersion("add-conflict", version.getVersionId(), true);
+        CustomRoadSourceProperties resolved =
+                store.resolveActiveSources("add-conflict").get(0);
+        assertThat(resolved.getMode()).isEqualTo("add");
+        assertThat(resolved.getExistingRoadStrategy()).isEqualTo("overlay");
+    }
+
+    @Test
     void shouldVersionCsvRoadSourceWithNodeSidecar(@TempDir Path tempDir) throws Exception {
         Path nodes = tempDir.resolve("nodes.csv");
         Files.writeString(nodes, """

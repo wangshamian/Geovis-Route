@@ -190,19 +190,63 @@ public class CustomRoadNetworkImporter {
                 ? 0d : config.getEndpointSnapTolerance();
         double intersectionTolerance = config.getIntersectionTolerance() == null
                 ? endpointTolerance : config.getIntersectionTolerance();
+        String existingRoadStrategy = normalizeChoice(config.getExistingRoadStrategy(), "append");
+        if (!List.of("append", "overlay").contains(existingRoadStrategy)) {
+            throw new IllegalArgumentException(
+                    "custom_roads.existing_road_strategy must be append or overlay");
+        }
+        boolean overwriteExisting = "overlay".equals(existingRoadStrategy);
+        double matchTolerance = config.getMatchTolerance() == null ? 10d : config.getMatchTolerance();
+        double minCoverage = config.getMinMatchCoverage() == null ? 0d : config.getMinMatchCoverage();
+        String matchStrategy = normalizeChoice(config.getMatchStrategy(), "geometry");
+        String onAmbiguous = normalizeChoice(config.getOnAmbiguous(), "all");
+        String missingValuePolicy = normalizeChoice(config.getMissingValuePolicy(), "keep");
+        if (overwriteExisting) {
+            if (matchTolerance <= 0) {
+                throw new IllegalArgumentException("custom_roads.match_tolerance must be greater than 0");
+            }
+            if (!Double.isFinite(minCoverage) || minCoverage < 0 || minCoverage > 1) {
+                throw new IllegalArgumentException(
+                        "custom_roads.min_match_coverage must be between 0 and 1");
+            }
+            if (!List.of("geometry", "stable_id_then_geometry").contains(matchStrategy)) {
+                throw new IllegalArgumentException(
+                        "custom_roads.match_strategy must be geometry or stable_id_then_geometry");
+            }
+            if (!List.of("all", "best", "error").contains(onAmbiguous)) {
+                throw new IllegalArgumentException("custom_roads.on_ambiguous must be all, best or error");
+            }
+            if (!List.of("keep", "clear").contains(missingValuePolicy)) {
+                throw new IllegalArgumentException(
+                        "custom_roads.missing_value_policy must be keep or clear");
+            }
+        }
+
+        List<String> overlayTags = overlayTags(config);
+        HeavyVehicleAttributesGraphStorage hgvStorage =
+                overwriteExisting ? findUsableHgvStorage() : null;
+        Map<String, DecimalEncodedValue> encodedValues =
+                overwriteExisting ? resolveEncodedValues(overlayTags) : Map.of();
         Map<Long, Integer> customNodes = new HashMap<>();
         Map<String, Integer> topologyNodes = new HashMap<>();
         Map<Integer, List<Integer>> incidentEdges = new HashMap<>();
         Map<Long, List<Integer>> edgesBetweenNodes = new HashMap<>();
         RoadTopologyNormalizer.NormalizedNetwork network = new RoadTopologyNormalizer().normalize(
                 features, endpointTolerance, intersectionTolerance, config.isSplitIntersections());
-        LocationIndex locationIndex = snapRadius > 0 && graph.getEdges() > 0
-                ? buildLocationIndex(features, snapRadius)
+        double indexMargin = Math.max(1d, Math.max(snapRadius, overwriteExisting ? matchTolerance : 0d));
+        LocationIndex locationIndex = graph.getEdges() > 0
+                && (snapRadius > 0 || overwriteExisting)
+                ? buildLocationIndex(features, indexMargin)
                 : null;
+        Map<String, Set<Integer>> stableIdIndex =
+                overwriteExisting && "stable_id_then_geometry".equals(matchStrategy)
+                        ? buildStableIdIndex() : Map.of();
 
         int createdNodes = 0;
         int createdEdges = 0;
         int skippedWays = 0;
+        int matchedFeatures = 0;
+        int matchedEdges = 0;
         try {
             for (RoadTopologyNormalizer.NormalizedEdge edge : network.edges()) {
                 double[] fromCoordinate = network.nodes().get(edge.fromNode());
@@ -210,6 +254,40 @@ public class CustomRoadNetworkImporter {
                 if (fromCoordinate == null || toCoordinate == null) {
                     skippedWays++;
                     continue;
+                }
+
+                if (overwriteExisting && locationIndex != null) {
+                    RoadFeature edgeFeature = new RoadFeature(edge.feature().getTags());
+                    edgeFeature.getLines().add(edge.geometry());
+                    double[] restrictionValues = parseRestrictions(edgeFeature.getTags(), overlayTags);
+                    if (hasRestriction(restrictionValues) || "clear".equals(missingValuePolicy)) {
+                        MatchSelection selection = resolveMatch(edgeFeature, config, matchStrategy,
+                                matchTolerance, minCoverage, stableIdIndex, locationIndex);
+                        if (selection.ambiguous() && "error".equals(onAmbiguous)) {
+                            throw new IllegalArgumentException("add 冲突要素 '"
+                                    + featureName(edgeFeature) + "' 匹配到 "
+                                    + selection.edgeIds().size() + " 条边，on_ambiguous=error");
+                        }
+                        Set<Integer> selectedEdges = selection.edgeIds();
+                        if (selection.ambiguous() && "best".equals(onAmbiguous)) {
+                            Integer best = bestGeometryEdge(selection.scores());
+                            selectedEdges = best == null ? Set.of() : Set.of(best);
+                        }
+                        if (!selectedEdges.isEmpty()) {
+                            matchedFeatures++;
+                            int applied = 0;
+                            for (int edgeId : selectedEdges) {
+                                applied += applyToEdge(edgeId, restrictionValues, overlayTags,
+                                        hgvStorage, encodedValues,
+                                        "clear".equals(missingValuePolicy));
+                            }
+                            matchedEdges += applied;
+                            if (applied == 0) {
+                                skippedWays++;
+                            }
+                            continue;
+                        }
+                    }
                 }
 
                 int nodesBefore = graph.getNodes();
@@ -241,12 +319,20 @@ public class CustomRoadNetworkImporter {
         }
 
         if (createdNodes == 0 && createdEdges == 0) {
-            LOGGER.warn("自定义路网未创建任何节点或边，请检查来源内容、节点 ID 和道路标签: {}", source);
+            if (matchedFeatures == 0) {
+                LOGGER.warn("自定义路网未创建任何节点或边，请检查来源内容、节点 ID 和道路标签: {}", source);
+            }
         } else {
             LOGGER.info("已导入自定义路网 {}: nodes={}, edges={}, skippedSegments={}, snapRadius={}m",
                     source, createdNodes, createdEdges, skippedWays, snapRadius);
         }
-        return new ImportSummary("add", createdNodes, createdEdges, 0, 0, skippedWays);
+        if (overwriteExisting) {
+            LOGGER.info("add 模式重复道路处理来自 {}: strategy=overlay, matchedFeatures={}, "
+                            + "matchedEdges={}, createdEdges={}, skippedSegments={}",
+                    source, matchedFeatures, matchedEdges, createdEdges, skippedWays);
+        }
+        return new ImportSummary("add", createdNodes, createdEdges, matchedFeatures, matchedEdges,
+                skippedWays);
     }
 
     private ImportSummary overlayRoads(List<RoadFeature> features, CustomRoadNetworkProperties config, String source) {

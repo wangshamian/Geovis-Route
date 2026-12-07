@@ -48,6 +48,8 @@ public class RoadNetworkVersion {
         @JsonProperty("size_bytes")
         private long sizeBytes;
         private String mode;
+        @JsonProperty("existing_road_strategy")
+        private String existingRoadStrategy;
         @JsonProperty("snap_radius")
         private Double snapRadius;
         @JsonProperty("match_tolerance")

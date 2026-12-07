@@ -164,8 +164,7 @@ CSV 来源可以附加：
     "限高": "maxheight",
     "限重": "maxweight"
   },
-  "match_strategy": "stable_id_then_geometry",
-  "stable_id_column": "road_id",
+  "match_strategy": "geometry",
   "match_tolerance": 20,
   "min_match_coverage": 0.8,
   "on_unmatched": "warn",
@@ -183,7 +182,35 @@ CSV 来源可以附加：
 | `on_ambiguous` | `all`、`best`、`error` | 一个要素匹配多条边时全部覆盖、只取最优边或阻止建图 |
 | `missing_value_policy` | `keep`、`clear` | 覆盖字段缺失时保留原值或显式清零 |
 
-`clear` 会实际清除匹配边上的对应限制值，应仅在来源数据经过完整校验时使用。OSM 来源由原生解析器导入，不支持 `overlay`。
+`clear` 会实际清除匹配边上的对应限制值，应仅在来源数据经过完整校验时使用。
+
+### 新增道路时覆盖重复道路
+
+`add` 模式默认始终创建新边。如果来源可能包含与原始道路相同的稳定 ID 或几何，可以设置 `existing_road_strategy=overlay`：
+
+```json
+{
+  "format": "geojson",
+  "file": "/data/road-updates.geojson",
+  "mode": "add",
+  "existing_road_strategy": "overlay",
+  "overlay_tags": ["maxheight", "maxwidth", "maxweight"],
+  "match_strategy": "geometry",
+  "match_tolerance": 20,
+  "min_match_coverage": 0.8,
+  "on_ambiguous": "all",
+  "missing_value_policy": "keep"
+}
+```
+
+处理规则：
+
+1. `match_strategy=geometry` 时按几何和覆盖率匹配已有道路。
+2. `match_strategy=stable_id_then_geometry` 时先按稳定 ID 匹配，未命中后再回退到几何匹配。
+3. 命中后只覆盖 `overlay_tags` 中的字段，不创建平行边。
+4. 完全未命中时按普通新增道路处理。
+
+`append` 保持原有行为并新增平行边；`overlay` 用于“存在则更新、不存在则新增”。OSM 来源使用该策略时也会进入统一路网解析流程，而不是 GraphHopper 原生流式导入。
 
 ### 校验计划
 

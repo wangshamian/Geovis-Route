@@ -3,7 +3,9 @@ package org.heigit.geovisroute.routing.graphhopper.extensions;
 import com.graphhopper.reader.ReaderWay;
 import com.graphhopper.reader.osm.RestrictionTagParser;
 import com.graphhopper.routing.ev.BooleanEncodedValue;
+import com.graphhopper.routing.ev.DecimalEncodedValue;
 import com.graphhopper.routing.ev.EncodedValue;
+import com.graphhopper.routing.ev.MaxHeight;
 import com.graphhopper.routing.ev.TurnRestriction;
 import com.graphhopper.routing.util.EncodingManager;
 import com.graphhopper.routing.util.OSMParsers;
@@ -447,6 +449,155 @@ class CustomRoadNetworkImporterTest {
                     .hasMessageContaining("on_unmatched=error");
         } finally {
             testGraph.graph().close();
+        }
+    }
+
+    @Test
+    void shouldOverwriteExistingRoadByStableIdInAddMode(@TempDir Path tempDir) throws Exception {
+        Path file = tempDir.resolve("conflict-by-id.geojson");
+        Files.writeString(file, """
+                {
+                  "type": "Feature",
+                  "properties": {
+                    "road_id": "ROAD-A",
+                    "maxheight": "3.5"
+                  },
+                  "geometry": {
+                    "type": "LineString",
+                    "coordinates": [[120.50, 23.50], [120.51, 23.51]]
+                  }
+                }
+                """);
+
+        DecimalEncodedValue maxHeight = MaxHeight.create();
+        EncodingManager encodingManager = EncodingManager.start().add(maxHeight).build();
+        OSMParsers osmParsers = mock(OSMParsers.class);
+        when(osmParsers.acceptWay(any(ReaderWay.class))).thenReturn(true);
+        BaseGraph graph = new BaseGraph.Builder(encodingManager)
+                .setDir(new RAMDirectory())
+                .build();
+        graph.create(100);
+        graph.getNodeAccess().setNode(0, 23.10, 120.10);
+        graph.getNodeAccess().setNode(1, 23.20, 120.20);
+        graph.edge(0, 1)
+                .setDistance(1000)
+                .setKeyValues(Map.of(
+                        RoadSourceFeatureSupport.ROAD_ID_TAG,
+                        new KVStorage.KValue("ROAD-A")));
+        try {
+            CustomRoadNetworkProperties config = config(file);
+            config.setMode("add");
+            config.setExistingRoadStrategy("overlay");
+            config.setMatchStrategy("stable_id_then_geometry");
+            config.setMatchTolerance(5d);
+            config.setMinMatchCoverage(0.9);
+            config.setOverlayTags(List.of("maxheight"));
+
+            CustomRoadNetworkImporter.ImportSummary summary =
+                    new CustomRoadNetworkImporter(graph, encodingManager, osmParsers)
+                            .importRoads(config);
+
+            assertThat(summary.getEdgesAdded()).isZero();
+            assertThat(summary.getMatchedFeatures()).isEqualTo(1);
+            assertThat(summary.getMatchedEdges()).isEqualTo(1);
+            assertThat(graph.getEdges()).isEqualTo(1);
+            assertThat(maxHeight.getDecimal(false, 0, graph.getEdgeAccess())).isEqualTo(3.5);
+        } finally {
+            graph.close();
+        }
+    }
+
+    @Test
+    void shouldOverwriteExistingRoadByGeometryInAddMode(@TempDir Path tempDir) throws Exception {
+        Path file = tempDir.resolve("conflict-by-geometry.geojson");
+        Files.writeString(file, """
+                {
+                  "type": "Feature",
+                  "properties": {"maxheight": "4.2"},
+                  "geometry": {
+                    "type": "LineString",
+                    "coordinates": [[120.10, 23.10], [120.20, 23.20]]
+                  }
+                }
+                """);
+
+        DecimalEncodedValue maxHeight = MaxHeight.create();
+        EncodingManager encodingManager = EncodingManager.start().add(maxHeight).build();
+        OSMParsers osmParsers = mock(OSMParsers.class);
+        when(osmParsers.acceptWay(any(ReaderWay.class))).thenReturn(true);
+        BaseGraph graph = new BaseGraph.Builder(encodingManager)
+                .setDir(new RAMDirectory())
+                .build();
+        graph.create(100);
+        graph.getNodeAccess().setNode(0, 23.10, 120.10);
+        graph.getNodeAccess().setNode(1, 23.20, 120.20);
+        graph.edge(0, 1).setDistance(1000);
+        try {
+            CustomRoadNetworkProperties config = config(file);
+            config.setMode("add");
+            config.setExistingRoadStrategy("overlay");
+            config.setMatchStrategy("geometry");
+            config.setMatchTolerance(5d);
+            config.setMinMatchCoverage(0.5);
+            config.setOverlayTags(List.of("maxheight"));
+
+            CustomRoadNetworkImporter.ImportSummary summary =
+                    new CustomRoadNetworkImporter(graph, encodingManager, osmParsers)
+                            .importRoads(config);
+
+            assertThat(summary.getEdgesAdded()).isZero();
+            assertThat(summary.getMatchedFeatures()).isEqualTo(1);
+            assertThat(summary.getMatchedEdges()).isEqualTo(1);
+            assertThat(graph.getEdges()).isEqualTo(1);
+            assertThat(maxHeight.getDecimal(false, 0, graph.getEdgeAccess())).isEqualTo(4.2);
+        } finally {
+            graph.close();
+        }
+    }
+
+    @Test
+    void shouldAddRoadWhenConflictUpdateFindsNoExistingRoad(@TempDir Path tempDir) throws Exception {
+        Path file = tempDir.resolve("conflict-new-road.geojson");
+        Files.writeString(file, """
+                {
+                  "type": "Feature",
+                  "properties": {"highway": "primary", "maxheight": "3.2"},
+                  "geometry": {
+                    "type": "LineString",
+                    "coordinates": [[120.50, 23.50], [120.51, 23.51]]
+                  }
+                }
+                """);
+
+        DecimalEncodedValue maxHeight = MaxHeight.create();
+        EncodingManager encodingManager = EncodingManager.start().add(maxHeight).build();
+        OSMParsers osmParsers = mock(OSMParsers.class);
+        when(osmParsers.acceptWay(any(ReaderWay.class))).thenReturn(true);
+        BaseGraph graph = new BaseGraph.Builder(encodingManager)
+                .setDir(new RAMDirectory())
+                .build();
+        graph.create(100);
+        graph.getNodeAccess().setNode(0, 23.10, 120.10);
+        graph.getNodeAccess().setNode(1, 23.20, 120.20);
+        graph.edge(0, 1).setDistance(1000);
+        try {
+            CustomRoadNetworkProperties config = config(file);
+            config.setMode("add");
+            config.setExistingRoadStrategy("overlay");
+            config.setMatchStrategy("geometry");
+            config.setMatchTolerance(5d);
+            config.setMinMatchCoverage(0.5);
+            config.setOverlayTags(List.of("maxheight"));
+
+            CustomRoadNetworkImporter.ImportSummary summary =
+                    new CustomRoadNetworkImporter(graph, encodingManager, osmParsers)
+                            .importRoads(config);
+
+            assertThat(summary.getEdgesAdded()).isEqualTo(1);
+            assertThat(summary.getMatchedFeatures()).isZero();
+            assertThat(graph.getEdges()).isEqualTo(2);
+        } finally {
+            graph.close();
         }
     }
 

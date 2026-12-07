@@ -54,8 +54,7 @@ curl -X POST "http://localhost:8082/gr/road-networks/driving-hgv/versions" \
         "mode": "overlay",
         "match_tolerance": 20,
         "overlay_tags": ["maxheight", "maxweight"],
-        "match_strategy": "stable_id_then_geometry",
-        "stable_id_column": "road_id",
+        "match_strategy": "geometry",
         "min_match_coverage": 0.8,
         "on_unmatched": "warn",
         "on_ambiguous": "all",
@@ -64,6 +63,24 @@ curl -X POST "http://localhost:8082/gr/road-networks/driving-hgv/versions" \
     ]
   }'
 ```
+
+如果新增来源可能包含与原始道路相同的稳定 ID 或几何，不希望生成平行边，可以在 `add` 模式中启用冲突覆盖：
+
+```json
+{
+  "file": "./data/road-updates.geojson",
+  "mode": "add",
+  "existing_road_strategy": "overlay",
+  "match_strategy": "geometry",
+  "match_tolerance": 20,
+  "min_match_coverage": 0.8,
+  "on_ambiguous": "all",
+  "missing_value_policy": "keep",
+  "overlay_tags": ["maxheight", "maxwidth", "maxweight"]
+}
+```
+
+默认按几何查找已有道路；命中后覆盖指定字段，未命中时按新道路加入。若显式设置 `match_strategy=stable_id_then_geometry`，则会先尝试稳定 ID，再回退到几何。默认值 `append` 保持原行为，即始终新增道路。
 
 成功时返回 `202 Accepted` 和版本清单。重点关注：
 

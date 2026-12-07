@@ -93,6 +93,13 @@ public class CustomRoadNetworkProperties {
     @JsonProperty("mode")
     private String mode = "add";
     /**
+     * add 模式下遇到已有道路时的处理策略。
+     * append：始终新增边；overlay：优先按稳定 ID、再按几何匹配已有边，
+     * 并用 overlay_tags 覆盖属性，未匹配到时才新增道路。
+     */
+    @JsonProperty("existing_road_strategy")
+    private String existingRoadStrategy = "append";
+    /**
      * add 模式下与已有路网节点做吸附的最大距离（米）。0 表示只按坐标去重，不做吸附。
      */
     @JsonProperty("snap_radius")

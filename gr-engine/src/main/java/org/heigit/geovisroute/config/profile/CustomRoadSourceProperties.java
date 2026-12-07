@@ -73,6 +73,9 @@ public class CustomRoadSourceProperties {
     @JsonProperty("mode")
     private String mode;
 
+    @JsonProperty("existing_road_strategy")
+    private String existingRoadStrategy = "append";
+
     @JsonProperty("snap_radius")
     private Double snapRadius;
 

@@ -34,6 +34,8 @@ public class BuildDataSourceProperties {
     @JsonProperty("latitude_column")
     private String latitudeColumn;
     private String mode = "add";
+    @JsonProperty("existing_road_strategy")
+    private String existingRoadStrategy = "append";
     private boolean enabled = true;
     @JsonProperty("snap_radius")
     private Double snapRadius = 25d;

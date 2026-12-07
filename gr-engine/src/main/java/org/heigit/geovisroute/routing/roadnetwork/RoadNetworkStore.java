@@ -249,6 +249,7 @@ public class RoadNetworkStore {
             CustomRoadSourceProperties config = new CustomRoadSourceProperties();
             config.setFile(directory.resolve(source.getStoredFile()).normalize().toString());
             config.setMode(source.getMode());
+            config.setExistingRoadStrategy(source.getExistingRoadStrategy());
             config.setSnapRadius(source.getSnapRadius());
             config.setMatchTolerance(source.getMatchTolerance());
             config.setMatchStrategy(source.getMatchStrategy());
@@ -297,6 +298,7 @@ public class RoadNetworkStore {
         source.setSha256(sha256(target));
         source.setSizeBytes(Files.size(target));
         source.setMode(requestedSource.getMode() == null ? "add" : requestedSource.getMode());
+        source.setExistingRoadStrategy(requestedSource.getExistingRoadStrategy());
         source.setSnapRadius(requestedSource.getSnapRadius());
         source.setMatchTolerance(requestedSource.getMatchTolerance());
         source.setMatchStrategy(requestedSource.getMatchStrategy());
